@@ -287,7 +287,7 @@ input[type=range] { accent-color: var(--accent); }
       <span id="orbitsVal">3</span>
     </span>
     <button id="followBtn" title="Keep the camera over the ISS">Follow</button>
-    <button id="cloudBtn" class="on" title="Show live cloud cover">Clouds</button>
+    <button id="cloudBtn" class="on" title="Show or hide the live cloud cover (C)">Clouds: on</button>
   </div>
   <div class="sep"></div>
   <div class="grp">
@@ -1023,7 +1023,9 @@ async function loadTextures() {
   // 3. Live cloud cover, composited from weather satellites every few hours (clouds.matteason.co.uk).
   const CW = MAX_TEX >= 8192 ? 8192 : 4096;
   loadState.parts.clouds = { total: 1, got: 0 };
-  const cloudP = loadImg(`https://clouds.matteason.co.uk/images/${CW}x${CW / 2}/clouds.jpg`)
+  const cloudUrl = () => `https://clouds.matteason.co.uk/images/${CW}x${CW / 2}/clouds.jpg?t=${Math.floor(Date.now() / 3600e3)}`;
+  setInterval(() => loadImg(cloudUrl()).then(im => setTex('clouds', redTextureFrom(im, CW, CW / 2))).catch(() => {}), 3 * 3600e3);
+  const cloudP = loadImg(cloudUrl())
     .then(im => { setTex('clouds', redTextureFrom(im, CW, CW / 2)); })
     .catch(e => { console.warn('Clouds', e); toast('Live cloud map unavailable'); })
     .finally(() => { loadState.parts.clouds.got = 1; loaderUpdate(); });
@@ -1392,6 +1394,8 @@ function frame(nowPerf) {
   lastIss = iss;
   if (S.view === '3d') {
     update3D(iss, gmst, sunU);
+    // drag speed shrinks as you zoom in, so the surface moves at about the same rate as the cursor
+    controls.rotateSpeed = clamp(0.5 * (camera3.position.length() - 1) / 2.4, 0.02, 0.6);
     controls.update();
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, W, H);
@@ -1431,7 +1435,14 @@ function setFollow(f) {
   controls.enableRotate = !f;
   if (!f) controls.update();
 }
-function setClouds(c) { S.clouds = c; store.set('clouds', c); earthUniforms.uClouds.value = c ? 1 : 0; $('cloudBtn').classList.toggle('on', c); }
+function setClouds(c) {
+  S.clouds = c; store.set('clouds', c);
+  $('cloudBtn').classList.toggle('on', c); $('cloudBtn').textContent = c ? 'Clouds: on' : 'Clouds: off';
+  $('cloudBtn').setAttribute('aria-pressed', c);
+  applyClouds();
+}
+// Clouds are hidden while picking a location, so the ground is clear to see.
+function applyClouds() { const on = S.clouds && !S.picking; earthUniforms.uClouds.value = on ? 1 : 0; cloudMesh.visible = on; }
 function setPanel(open) {
   S.panelOpen = open; store.set('panelOpen', open);
   $('panel').hidden = !open; $('panelTab').hidden = open;
@@ -1461,6 +1472,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'n' || e.key === 'N') goNow();
   else if (e.key === 'ArrowRight') setWarp(S.warpIdx + 1);
   else if (e.key === 'ArrowLeft') setWarp(S.warpIdx - 1);
+  else if (e.key === 'c' || e.key === 'C') setClouds(!S.clouds);
   else if (e.key === '2') setView('2d');
   else if (e.key === '3') setView('3d');
 });
@@ -1616,12 +1628,12 @@ $('pickStart').onclick = startPick;
 function startPick() {
   closeLocDialog();
   S.picking = true; document.body.classList.add('picking');
-  earthUniforms.uFullDay.value = 1;
+  earthUniforms.uFullDay.value = 1; applyClouds();
   $('pickBanner').hidden = false; $('pickCoords').textContent = '–';
 }
 function endPick() {
   S.picking = false; document.body.classList.remove('picking');
-  earthUniforms.uFullDay.value = 0;
+  earthUniforms.uFullDay.value = 0; applyClouds();
   $('pickBanner').hidden = true;
 }
 $('pickCancel').onclick = endPick;

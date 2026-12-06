@@ -12,7 +12,7 @@ A single-page, WebGL International Space Station tracker. Open `index.html` in a
 - **Set location**: type coordinates, use the device's location, choose from ~270 cities grouped by continent and country (with search), or pick a spot on the globe or map (the whole Earth is lit while picking).
 - **Visible passes** page for the next 3/5/10 days: date and time, duration, estimated peak magnitude, highest elevation, a sky plot, and a visibility verdict from the Open-Meteo cloud forecast.
 
-Keyboard: Space play/pause, N now, ←/→ time warp, 2/3 switch view, Esc cancel.
+Keyboard: Space play/pause, N now, ←/→ time warp, 2/3 switch view, C clouds, Esc cancel.
 
 ## Data sources
 
