@@ -1,0 +1,1858 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ISS Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500&family=Marcellus&display=swap" rel="stylesheet">
+<style>
+:root {
+  --sky: #06080f;
+  --plate: rgba(14, 18, 30, 0.78);
+  --plate-solid: #0e121e;
+  --line: rgba(201, 164, 92, 0.28);
+  --fg: #e8e2d2;
+  --muted: #9a968a;
+  --accent: #c9a45c;
+  --accent-hi: #e9c98a;
+  --orbit: #f0c878;
+  --loc: #6cc8de;
+  --good: #8fd18a;
+  --fair: #e8c46a;
+  --poor: #e8806a;
+  --font-display: "Marcellus", "Trajan Pro", Georgia, serif;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-data: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --panel-w: 320px;
+  color-scheme: dark;
+}
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--sky); color: var(--fg);
+  font-family: var(--font-body); font-size: 14px;
+  overflow: hidden; position: relative;
+  -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
+}
+#scene { position: fixed; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; }
+#overlay { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+body.picking #scene { cursor: crosshair; }
+
+.plate { background: var(--plate); border: 1px solid var(--line); border-radius: 6px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+h1, h2, h3 { font-family: var(--font-display); font-weight: 400; margin: 0; letter-spacing: 0.06em; }
+h1 { font-size: 22px; color: var(--accent-hi); }
+h2 { font-size: 15px; color: var(--accent-hi); text-transform: uppercase; letter-spacing: 0.12em; }
+h3 { font-size: 11px; color: var(--accent); text-transform: uppercase; letter-spacing: 0.14em; font-family: var(--font-body); font-weight: 500; margin: 14px 0 6px; }
+.data { font-family: var(--font-data); }
+.muted { color: var(--muted); }
+
+button, .btn {
+  font: 500 13px var(--font-body); color: var(--fg); background: rgba(30, 34, 48, 0.9);
+  border: 1px solid var(--line); border-radius: 4px; padding: 7px 12px; cursor: pointer; white-space: nowrap;
+  transition: background .15s, border-color .15s, color .15s;
+}
+button:hover:not(:disabled) { border-color: var(--accent); color: #fff; }
+button:disabled { opacity: 0.4; cursor: default; }
+button.on, button.primary { background: var(--accent); color: #14110a; border-color: var(--accent); }
+button.on:hover, button.primary:hover:not(:disabled) { background: var(--accent-hi); color: #14110a; }
+button.ghost { background: transparent; }
+button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+.seg { display: inline-flex; }
+.seg button { border-radius: 0; margin-left: -1px; }
+.seg button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }
+.seg button:last-child { border-radius: 0 4px 4px 0; }
+input[type=text], input[type=number], input[type=search], select {
+  font: 13px var(--font-data); color: var(--fg); background: rgba(6, 8, 15, 0.8);
+  border: 1px solid var(--line); border-radius: 4px; padding: 7px 9px; box-sizing: border-box;
+}
+input[type=range] { accent-color: var(--accent); }
+
+/* ---------- title plate ---------- */
+#title { position: fixed; left: 14px; top: 14px; padding: 14px 16px 12px; min-width: 260px; z-index: 5; }
+#title .row { display: flex; align-items: center; gap: 10px; }
+#live { font: 500 10px var(--font-data); letter-spacing: .12em; padding: 2px 6px; border-radius: 3px; border: 1px solid var(--muted); color: var(--muted); }
+#live.on { color: #14110a; background: var(--good); border-color: var(--good); }
+#clockLocal { font: 500 16px var(--font-data); margin-top: 8px; color: #fff; }
+#clockUtc { font: 12px var(--font-data); color: var(--muted); margin-top: 2px; }
+#dataStatus { font: 11px var(--font-data); color: var(--muted); margin-top: 8px; max-width: 280px; }
+#dataStatus.warn { color: var(--poor); }
+
+/* ---------- side panel ---------- */
+#panel { position: fixed; right: 14px; top: 14px; bottom: 96px; width: var(--panel-w); display: flex; flex-direction: column; z-index: 5; }
+#panel header { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+#panel .body { overflow-y: auto; padding: 0 14px 14px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; font-size: 13px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; font-family: var(--font-data); text-align: right; color: #fff; }
+.kv dd.hi { color: var(--accent-hi); }
+.iconbtn { padding: 4px 8px; font-size: 14px; line-height: 1; }
+#panelTab { position: fixed; right: 14px; top: 14px; z-index: 5; }
+#tleRaw { font: 10.5px/1.45 var(--font-data); color: var(--muted); white-space: pre; overflow-x: auto; background: rgba(6,8,15,.6); border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; margin-top: 8px; }
+.note { font-size: 12px; color: var(--muted); line-height: 1.45; margin: 8px 0 0; }
+.badge { display: inline-block; font: 500 11px var(--font-data); padding: 1px 6px; border-radius: 3px; }
+.badge.sun { background: rgba(233, 201, 138, .2); color: var(--accent-hi); }
+.badge.shadow { background: rgba(108, 200, 222, .15); color: var(--loc); }
+
+/* ---------- control rail ---------- */
+#rail { position: fixed; left: 50%; transform: translateX(-50%); bottom: 14px; width: max-content; padding: 10px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; z-index: 6; max-width: calc(100vw - 28px); box-sizing: border-box; justify-content: center; }
+#rail .grp { display: flex; align-items: center; gap: 8px; }
+#rail label.lbl { font: 500 10px var(--font-body); letter-spacing: .14em; color: var(--muted); text-transform: uppercase; }
+#warp { width: 220px; }
+#warpVal { font: 12px var(--font-data); color: var(--accent-hi); min-width: 116px; }
+#orbits { width: 110px; }
+#orbitsVal { font: 12px var(--font-data); color: var(--accent-hi); min-width: 18px; }
+#playBtn { min-width: 70px; }
+.sep { width: 1px; align-self: stretch; background: var(--line); }
+
+/* ---------- labels on the scene ---------- */
+.mark { position: absolute; left: 0; top: 0; white-space: nowrap; will-change: transform; height: 0;
+  font: 11px var(--font-data); letter-spacing: .03em; color: var(--accent-hi); text-shadow: 0 0 4px var(--sky), 0 0 2px var(--sky);
+  display: flex; align-items: center; gap: 6px; }
+.mark .pip { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; margin-left: -4px; }
+.mark.iss { color: #fff; gap: 4px; }
+.mark.iss svg { width: 30px; height: 30px; margin-left: -15px; flex: none; filter: drop-shadow(0 0 4px rgba(255, 230, 170, .8)); }
+.mark.loc { color: var(--loc); }
+.mark.loc .pip { width: 7px; height: 7px; border-radius: 0; transform: rotate(45deg); margin-left: -3.5px; box-shadow: 0 0 6px var(--loc); }
+.mark.sub { color: var(--muted); font-size: 10px; }
+
+/* ---------- banners, toasts, loader ---------- */
+#pickBanner { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); padding: 10px 14px; z-index: 20; display: flex; gap: 14px; align-items: center; border-color: var(--accent); }
+#pickCoords { font: 12px var(--font-data); color: var(--accent-hi); min-width: 150px; }
+#toast { position: fixed; top: 74px; left: 50%; transform: translateX(-50%); padding: 9px 14px; z-index: 30; font-size: 13px; pointer-events: none; opacity: 0; transition: opacity .3s; }
+#toast.show { opacity: 1; }
+#loader { position: fixed; left: 14px; bottom: 14px; padding: 8px 12px; font: 11px var(--font-data); color: var(--muted); z-index: 4; max-width: 260px; }
+.bar { height: 3px; background: rgba(255,255,255,.08); border-radius: 2px; margin-top: 5px; overflow: hidden; }
+.bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+
+/* ---------- modal ---------- */
+.modal { position: fixed; inset: 0; background: rgba(3, 4, 8, .6); z-index: 40; display: grid; place-items: center; }
+.modal .plate { background: rgba(14, 18, 30, .96); width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 40px); display: flex; flex-direction: column; }
+.modal header { padding: 14px 16px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
+.modal .tabs { display: flex; gap: 0; padding: 12px 16px 0; }
+.modal .content { padding: 14px 16px 16px; overflow-y: auto; min-height: 200px; }
+.modal footer { padding: 12px 16px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+#cityList { margin-top: 10px; max-height: 46vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+#cityList details { border-bottom: 1px solid rgba(201,164,92,.12); }
+#cityList summary { cursor: pointer; padding: 7px 4px; list-style: none; display: flex; align-items: baseline; }
+#cityList summary::-webkit-details-marker { display: none; }
+#cityList summary::before { content: "▸"; color: var(--accent); margin-right: 8px; transition: transform .15s; display: inline-block; }
+#cityList details[open] > summary::before { transform: rotate(90deg); }
+#cityList summary .n { color: var(--muted); font: 11px var(--font-data); margin-left: auto; }
+#cityList .cont > summary { font-family: var(--font-display); font-size: 15px; color: var(--accent-hi); letter-spacing: .05em; }
+#cityList .country { margin-left: 16px; }
+#cityList .country > summary { font-size: 13px; }
+.cities { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0 10px 22px; }
+.cities button { padding: 4px 9px; font-size: 12px; font-weight: 400; }
+.cities button.sel { border-color: var(--loc); color: var(--loc); }
+.flat .cities { padding-left: 0; }
+.flat .cities button small { color: var(--muted); margin-left: 6px; }
+.form-grid { display: grid; grid-template-columns: auto 1fr; gap: 10px 12px; align-items: center; }
+.form-grid input { width: 100%; }
+#locSel { font: 12px var(--font-data); color: var(--loc); }
+.err { color: var(--poor); font-size: 12px; min-height: 16px; margin-top: 8px; }
+
+/* ---------- passes page ---------- */
+#passes { position: fixed; inset: 0; background: radial-gradient(ellipse at top, #10162a 0%, var(--sky) 70%); z-index: 35; overflow-y: auto; }
+#passes .wrap { max-width: 1180px; margin: 0 auto; padding: 22px 22px 60px; }
+#passes .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+#passes .top h1 { font-size: 28px; }
+#passes .sub { color: var(--muted); margin-top: 6px; font-size: 13px; }
+#passes .opts { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 18px 0 8px; }
+#passGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; margin-top: 14px; }
+.pass { padding: 14px 16px; display: grid; grid-template-columns: 1fr 132px; gap: 4px 14px; }
+.pass.dimmed { opacity: .62; }
+.pass .when { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 6px; }
+.pass .when .d { font-family: var(--font-display); font-size: 17px; color: var(--accent-hi); letter-spacing: .03em; }
+.pass .when .t { font: 13px var(--font-data); color: #fff; }
+.pass .kv { font-size: 12.5px; align-content: start; }
+.pass svg.sky { width: 132px; height: 132px; display: block; }
+.pass .wx { grid-column: 1 / -1; margin-top: 8px; display: flex; align-items: center; gap: 10px; font-size: 12.5px; padding: 8px 10px; border-radius: 4px; background: rgba(6,8,15,.55); border: 1px solid rgba(201,164,92,.14); }
+.pass .wx .verdict { font: 500 12px var(--font-data); padding: 2px 8px; border-radius: 3px; color: #14110a; flex: none; }
+.v-excellent { background: #7fe0a0; } .v-good { background: var(--good); } .v-fair { background: var(--fair); } .v-poor { background: var(--poor); } .v-bad { background: #b06060; color: #fff !important; } .v-unknown { background: #7d7a70; }
+.pass .actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; margin-top: 8px; }
+.pass .actions button { padding: 4px 10px; font-size: 12px; }
+.magbar { display: inline-block; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--accent-hi), #fff); vertical-align: middle; margin-left: 6px; }
+#passStatus { color: var(--muted); margin-top: 14px; font-size: 13px; }
+.spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -2px; margin-right: 8px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+@media (max-width: 900px) {
+  :root { --panel-w: 280px; }
+  #title { min-width: 0; padding: 10px 12px; }
+  h1 { font-size: 18px; }
+  #warp { width: 150px; }
+}
+@media (max-width: 640px) {
+  #panel { top: auto; bottom: 150px; height: 40vh; right: 8px; left: 8px; width: auto; }
+  #title { left: 8px; top: 8px; }
+  #rail { bottom: 8px; gap: 8px; }
+  #dataStatus { display: none; }
+}
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+    "satellite.js": "https://cdn.jsdelivr.net/npm/satellite.js@6.0.2/+esm"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="scene" aria-label="View of Earth and the International Space Station's orbit. Drag to rotate, scroll or pinch to zoom."></canvas>
+<canvas id="overlay"></canvas>
+<div id="labels"></div>
+
+<div id="title" class="plate">
+  <div class="row"><h1>ISS Tracker</h1><span id="live" title="Showing the live position">LIVE</span></div>
+  <div id="clockLocal">--</div>
+  <div id="clockUtc">--</div>
+  <div id="dataStatus">Fetching the latest orbital data…</div>
+</div>
+
+<aside id="panel" class="plate" aria-label="ISS orbit details">
+  <header>
+    <h2>The ISS</h2>
+    <button class="iconbtn ghost" id="panelClose" title="Hide this panel" aria-label="Hide panel">⟩</button>
+  </header>
+  <div class="body">
+    <h3>Where it is</h3>
+    <dl class="kv">
+      <dt>Latitude</dt><dd id="pLat">–</dd>
+      <dt>Longitude</dt><dd id="pLon">–</dd>
+      <dt>Altitude</dt><dd id="pAlt" class="hi">–</dd>
+      <dt>Speed</dt><dd id="pSpd">–</dd>
+      <dt>Ground speed</dt><dd id="pGs">–</dd>
+      <dt>Sunlight</dt><dd id="pSun">–</dd>
+      <dt id="pShadowLbl">Next change</dt><dd id="pShadow">–</dd>
+      <dt title="Angle between the Sun and the orbit's plane. Above about 70° the ISS stays in sunlight all the way round.">Sun angle (β)</dt><dd id="pBeta">–</dd>
+      <dt>Orbit number</dt><dd id="pRev">–</dd>
+    </dl>
+    <h3>Its orbit</h3>
+    <dl class="kv">
+      <dt>Period</dt><dd id="oPer" class="hi">–</dd>
+      <dt>Orbits per day</dt><dd id="oMm">–</dd>
+      <dt>Inclination</dt><dd id="oInc">–</dd>
+      <dt>Perigee (lowest)</dt><dd id="oPe">–</dd>
+      <dt>Apogee (highest)</dt><dd id="oAp">–</dd>
+      <dt>Semi-major axis</dt><dd id="oSma">–</dd>
+      <dt>Eccentricity</dt><dd id="oEcc">–</dd>
+      <dt>Ascending node</dt><dd id="oRaan">–</dd>
+      <dt>Node drift</dt><dd id="oDrift">–</dd>
+      <dt>Arg. of perigee</dt><dd id="oArgp">–</dd>
+    </dl>
+    <div id="locSection" hidden>
+      <h3>From <span id="locName">your location</span></h3>
+      <dl class="kv">
+        <dt>Direction</dt><dd id="lAz">–</dd>
+        <dt>Height above horizon</dt><dd id="lEl">–</dd>
+        <dt>Distance</dt><dd id="lRng">–</dd>
+        <dt>Next visible pass</dt><dd id="lNext">–</dd>
+      </dl>
+    </div>
+    <h3>Orbital data</h3>
+    <dl class="kv">
+      <dt>Source</dt><dd id="dSrc">–</dd>
+      <dt>Epoch</dt><dd id="dEpoch">–</dd>
+      <dt>Age</dt><dd id="dAge">–</dd>
+    </dl>
+    <div id="tleRaw"></div>
+    <p class="note">Positions come from the latest two-line element set (TLE), propagated with the SGP4 model. Accuracy is a few km near the epoch and slips by a few km a day; new data is fetched automatically every few hours.</p>
+    <div style="margin-top:10px; display:flex; gap:8px;"><button id="refreshTle">Refresh data now</button></div>
+  </div>
+</aside>
+<button id="panelTab" class="plate" hidden title="Show ISS details" aria-label="Show panel">⟨ Details</button>
+
+<div id="rail" class="plate" role="toolbar" aria-label="Controls">
+  <div class="grp">
+    <button id="playBtn" class="primary" title="Play or pause (Space)">Pause</button>
+    <button id="nowBtn" title="Jump to the current time at real speed (N)">Now</button>
+  </div>
+  <div class="grp">
+    <label class="lbl" for="warp">Time warp</label>
+    <input type="range" id="warp" min="-20" max="20" step="1" value="1" list="warpTicks">
+    <datalist id="warpTicks"><option value="-20"></option><option value="-10"></option><option value="0"></option><option value="10"></option><option value="20"></option></datalist>
+    <span id="warpVal">×1</span>
+  </div>
+  <div class="sep"></div>
+  <div class="grp">
+    <div class="seg"><button id="v3d" class="on">3D</button><button id="v2d">2D</button></div>
+    <span class="grp" id="orbitsGrp" hidden>
+      <label class="lbl" for="orbits">Orbits</label>
+      <input type="range" id="orbits" min="1" max="10" step="1" value="3">
+      <span id="orbitsVal">3</span>
+    </span>
+    <button id="followBtn" title="Keep the camera over the ISS">Follow</button>
+    <button id="cloudBtn" class="on" title="Show live cloud cover">Clouds</button>
+  </div>
+  <div class="sep"></div>
+  <div class="grp">
+    <button id="locBtn">Set location</button>
+    <button id="passBtn" disabled title="Set a location first">Visible passes</button>
+  </div>
+</div>
+
+<div id="pickBanner" class="plate" hidden>
+  <span>Click anywhere on the <span id="pickWhat">globe</span> to set your location</span>
+  <span id="pickCoords">–</span>
+  <button id="pickCancel">Cancel</button>
+</div>
+<div id="toast" class="plate"></div>
+<div id="loader" class="plate"><div id="loaderText">Loading…</div><div class="bar"><i id="loaderBar"></i></div></div>
+
+<div id="locDialog" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="locTitle">
+  <div class="plate">
+    <header><h2 id="locTitle">Set your location</h2><button class="iconbtn ghost" id="locClose" aria-label="Close">✕</button></header>
+    <div class="tabs seg">
+      <button data-tab="cities" class="on">Cities</button>
+      <button data-tab="coords">Latitude / longitude</button>
+      <button data-tab="pick">Pick on the globe</button>
+    </div>
+    <div class="content">
+      <div data-pane="cities">
+        <input type="search" id="citySearch" placeholder="Search 200+ cities or countries…" style="width:100%" autocomplete="off">
+        <div id="cityList"></div>
+      </div>
+      <div data-pane="coords" hidden>
+        <div class="form-grid">
+          <label for="latIn">Latitude</label><input type="text" id="latIn" placeholder="e.g. 51.5074 or 51°30′N" autocomplete="off">
+          <label for="lonIn">Longitude</label><input type="text" id="lonIn" placeholder="e.g. -0.1278 or 0°7′W" autocomplete="off">
+          <label for="nameIn">Name <span class="muted">(optional)</span></label><input type="text" id="nameIn" placeholder="Home" autocomplete="off">
+        </div>
+        <p class="note">Use decimal degrees (north and east positive) or degrees with N/S/E/W.</p>
+        <div style="display:flex; gap:8px; margin-top:12px;">
+          <button id="geoBtn">Use my device's location</button>
+          <button id="coordSet" class="primary">Set location</button>
+        </div>
+        <div class="err" id="coordErr"></div>
+      </div>
+      <div data-pane="pick" hidden>
+        <p style="margin-top:0">Close this dialog and click a spot on the globe (or on the flat map in 2D). The whole Earth is lit as if it were daytime while you choose, so you can see the land clearly.</p>
+        <button id="pickStart" class="primary">Pick a spot</button>
+      </div>
+    </div>
+    <footer><span id="locSel">No location set</span><button id="locClear" class="ghost">Clear location</button></footer>
+  </div>
+</div>
+
+<section id="passes" hidden aria-label="Visible passes">
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <h1>Visible ISS passes</h1>
+        <div class="sub" id="passSub">–</div>
+      </div>
+      <button id="passBack">⟨ Back to the tracker</button>
+    </div>
+    <div class="opts">
+      <label class="lbl muted" for="passDays" style="font-size:12px">Look ahead</label>
+      <select id="passDays"><option value="3">3 days</option><option value="5">5 days</option><option value="10" selected>10 days</option></select>
+      <label style="display:flex; gap:6px; align-items:center; font-size:13px;"><input type="checkbox" id="passAll"> Include passes that won't be visible</label>
+      <button id="passRefresh">Recalculate</button>
+    </div>
+    <p class="note" style="max-width:900px">A pass is visible when the ISS is lit by the Sun while your sky is dark (the Sun at least 6° below the horizon) and it climbs at least 10° above the horizon. Brightness is an estimate: lower numbers are brighter, and Venus is about −4. Cloud forecasts come from Open-Meteo and reach about 16 days ahead; predictions more than a few days out can shift by a minute or more as new orbital data arrives.</p>
+    <div id="passStatus"></div>
+    <div id="passGrid"></div>
+  </div>
+</section>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { Line2 } from 'three/addons/lines/Line2.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
+import * as sat from 'satellite.js';
+
+/* =====================================================================
+   Constants and small helpers
+   ===================================================================== */
+const RE = 6378.137;              // Earth equatorial radius, km (scene unit = 1 RE)
+const MU = 398600.4418;           // km^3/s^2
+const J2 = 1.08262668e-3;
+const DEG = Math.PI / 180;
+const TAU = Math.PI * 2;
+const NORAD_ID = 25544;
+const TLE_MAX_AGE_MS = 4 * 3600e3;  // refetch the TLE when the cached copy is older than this
+const STEP_S = 20;                  // grid for cached propagation samples (seconds)
+
+const $ = (id) => document.getElementById(id);
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const pad = (n, w = 2) => String(n).padStart(w, '0');
+const fmt = (x, d = 0) => x.toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d });
+const store = {
+  get(k, def) { try { const v = localStorage.getItem('isstrk.' + k); return v == null ? def : JSON.parse(v); } catch { return def; } },
+  set(k, v) { try { localStorage.setItem('isstrk.' + k, JSON.stringify(v)); } catch {} },
+  del(k) { try { localStorage.removeItem('isstrk.' + k); } catch {} },
+};
+const v3 = (x, y, z) => ({ x, y, z });
+const vlen = (a) => Math.hypot(a.x, a.y, a.z);
+const vsub = (a, b) => v3(a.x - b.x, a.y - b.y, a.z - b.z);
+const vdot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+const vcross = (a, b) => v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+const vscale = (a, s) => v3(a.x * s, a.y * s, a.z * s);
+const vnorm = (a) => vscale(a, 1 / vlen(a));
+// ECI/ECEF (z = north pole) -> three.js (y up). Determinant +1, so handedness is kept.
+const toThree = (p, s = 1 / RE, out = new THREE.Vector3()) => out.set(p.x * s, p.z * s, -p.y * s);
+
+function fmtLat(d) { return `${fmt(Math.abs(d), 2)}° ${d >= 0 ? 'N' : 'S'}`; }
+function fmtLon(d) { return `${fmt(Math.abs(d), 2)}° ${d >= 0 ? 'E' : 'W'}`; }
+function fmtDur(s) {
+  s = Math.round(Math.abs(s));
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60;
+  if (d) return `${d}d ${h}h ${pad(m)}m`;
+  if (h) return `${h}h ${pad(m)}m ${pad(ss)}s`;
+  return `${m}m ${pad(ss)}s`;
+}
+function compass(az) {
+  const pts = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+  return pts[Math.round(((az % 360) + 360) % 360 / 22.5) % 16];
+}
+function wrapLon(l) { return ((l + 540) % 360) - 180; }
+function gcDistKm(lat1, lon1, lat2, lon2) {
+  const a = Math.sin((lat2 - lat1) * DEG / 2) ** 2 + Math.cos(lat1 * DEG) * Math.cos(lat2 * DEG) * Math.sin((lon2 - lon1) * DEG / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+let toastTimer;
+function toast(msg, ms = 2800) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+/* =====================================================================
+   Sun position (low-precision, ~0.01°) in the equatorial frame of date
+   ===================================================================== */
+function sunEci(ms) {
+  const n = ms / 86400000 + 2440587.5 - 2451545.0;
+  const L = (280.460 + 0.9856474 * n) * DEG;
+  const g = (357.528 + 0.9856003 * n) * DEG;
+  const lam = L + (1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * DEG;
+  const eps = (23.439 - 0.0000004 * n) * DEG;
+  const R = (1.00014 - 0.01671 * Math.cos(g) - 0.00014 * Math.cos(2 * g)) * 149597870.7; // km
+  return v3(R * Math.cos(lam), R * Math.cos(eps) * Math.sin(lam), R * Math.sin(eps) * Math.sin(lam));
+}
+function rotZ(p, a) { const c = Math.cos(a), s = Math.sin(a); return v3(c * p.x - s * p.y, s * p.x + c * p.y, p.z); }
+// True when a satellite at ECI position r (km) is in Earth's shadow (cylindrical shadow model).
+function inShadow(r, sunUnit) {
+  const d = vdot(r, sunUnit);
+  if (d > 0) return false;
+  return vlen(vsub(r, vscale(sunUnit, d))) < RE;
+}
+
+/* =====================================================================
+   Cities (≈220) grouped by continent and country
+   ===================================================================== */
+const CITY_DATA = `
+Europe
+United Kingdom|London 51.5074 -0.1278|Birmingham 52.4862 -1.8904|Manchester 53.4808 -2.2426|Leeds 53.8008 -1.5491|Glasgow 55.8642 -4.2518|Edinburgh 55.9533 -3.1883|Liverpool 53.4084 -2.9916|Bristol 51.4545 -2.5879|Newcastle upon Tyne 54.9783 -1.6178|Cardiff 51.4816 -3.1791|Belfast 54.5973 -5.9301|Aberdeen 57.1497 -2.0943|Inverness 57.4778 -4.2247|Southampton 50.9097 -1.4044|Plymouth 50.3755 -4.1427|Norwich 52.6309 1.2974|Cambridge 52.2053 0.1218|Oxford 51.7520 -1.2577|Lerwick 60.1546 -1.1494
+Ireland|Dublin 53.3498 -6.2603|Cork 51.8985 -8.4756|Galway 53.2707 -9.0568
+France|Paris 48.8566 2.3522|Marseille 43.2965 5.3698|Lyon 45.7640 4.8357|Toulouse 43.6047 1.4442|Bordeaux 44.8378 -0.5792|Nice 43.7102 7.2620
+Germany|Berlin 52.5200 13.4050|Hamburg 53.5511 9.9937|Munich 48.1351 11.5820|Cologne 50.9375 6.9603|Frankfurt 50.1109 8.6821
+Spain|Madrid 40.4168 -3.7038|Barcelona 41.3851 2.1734|Seville 37.3891 -5.9845|Valencia 39.4699 -0.3763|Santa Cruz de Tenerife 28.4636 -16.2518
+Portugal|Lisbon 38.7223 -9.1393|Porto 41.1579 -8.6291
+Italy|Rome 41.9028 12.4964|Milan 45.4642 9.1900|Naples 40.8518 14.2681|Turin 45.0703 7.6869|Palermo 38.1157 13.3615
+Netherlands|Amsterdam 52.3676 4.9041|Rotterdam 51.9244 4.4777
+Belgium|Brussels 50.8503 4.3517
+Luxembourg|Luxembourg 49.6116 6.1319
+Switzerland|Zurich 47.3769 8.5417|Geneva 46.2044 6.1432
+Austria|Vienna 48.2082 16.3738
+Denmark|Copenhagen 55.6761 12.5683
+Norway|Oslo 59.9139 10.7522|Bergen 60.3913 5.3221|Tromsø 69.6492 18.9553
+Sweden|Stockholm 59.3293 18.0686|Gothenburg 57.7089 11.9746
+Finland|Helsinki 60.1699 24.9384
+Iceland|Reykjavík 64.1466 -21.9426
+Estonia|Tallinn 59.4370 24.7536
+Latvia|Riga 56.9496 24.1052
+Lithuania|Vilnius 54.6872 25.2797
+Poland|Warsaw 52.2297 21.0122|Kraków 50.0647 19.9450
+Czechia|Prague 50.0755 14.4378
+Hungary|Budapest 47.4979 19.0402
+Croatia|Zagreb 45.8150 15.9819
+Serbia|Belgrade 44.7866 20.4489
+Romania|Bucharest 44.4268 26.1025
+Bulgaria|Sofia 42.6977 23.3219
+Greece|Athens 37.9838 23.7275|Thessaloniki 40.6401 22.9444
+Malta|Valletta 35.8989 14.5146
+Ukraine|Kyiv 50.4501 30.5234|Odesa 46.4825 30.7233
+Russia|Moscow 55.7558 37.6173|Saint Petersburg 59.9343 30.3351
+Turkey|Istanbul 41.0082 28.9784
+Asia
+Turkey|Ankara 39.9334 32.8597
+Russia|Yekaterinburg 56.8389 60.6057|Novosibirsk 55.0084 82.9357|Irkutsk 52.2870 104.3050|Vladivostok 43.1155 131.8855
+Georgia|Tbilisi 41.7151 44.8271
+Armenia|Yerevan 40.1792 44.4991
+Kazakhstan|Almaty 43.2389 76.8897|Astana 51.1694 71.4491|Baikonur 45.9646 63.3052
+Uzbekistan|Tashkent 41.2995 69.2401
+Mongolia|Ulaanbaatar 47.8864 106.9057
+China|Beijing 39.9042 116.4074|Shanghai 31.2304 121.4737|Guangzhou 23.1291 113.2644|Shenzhen 22.5431 114.0579|Chengdu 30.5728 104.0668|Wuhan 30.5928 114.3055|Xi'an 34.3416 108.9398|Hong Kong 22.3193 114.1694
+Taiwan|Taipei 25.0330 121.5654
+Japan|Tokyo 35.6762 139.6503|Osaka 34.6937 135.5023|Sapporo 43.0618 141.3545|Fukuoka 33.5904 130.4017
+South Korea|Seoul 37.5665 126.9780|Busan 35.1796 129.0756
+India|Delhi 28.6139 77.2090|Mumbai 19.0760 72.8777|Bengaluru 12.9716 77.5946|Kolkata 22.5726 88.3639|Chennai 13.0827 80.2707|Hyderabad 17.3850 78.4867
+Pakistan|Karachi 24.8607 67.0011|Lahore 31.5204 74.3587|Islamabad 33.6844 73.0479
+Bangladesh|Dhaka 23.8103 90.4125
+Nepal|Kathmandu 27.7172 85.3240
+Sri Lanka|Colombo 6.9271 79.8612
+Myanmar|Yangon 16.8409 96.1735
+Thailand|Bangkok 13.7563 100.5018|Chiang Mai 18.7883 98.9853
+Vietnam|Hanoi 21.0278 105.8342|Ho Chi Minh City 10.8231 106.6297
+Cambodia|Phnom Penh 11.5564 104.9282
+Malaysia|Kuala Lumpur 3.1390 101.6869
+Singapore|Singapore 1.3521 103.8198
+Indonesia|Jakarta -6.2088 106.8456|Denpasar (Bali) -8.6500 115.2167|Surabaya -7.2575 112.7521
+Philippines|Manila 14.5995 120.9842|Cebu 10.3157 123.8854
+Afghanistan|Kabul 34.5553 69.2075
+Iran|Tehran 35.6892 51.3890|Isfahan 32.6546 51.6680
+Iraq|Baghdad 33.3152 44.3661
+Israel|Jerusalem 31.7683 35.2137|Tel Aviv 32.0853 34.7818
+Jordan|Amman 31.9454 35.9284
+Lebanon|Beirut 33.8938 35.5018
+Saudi Arabia|Riyadh 24.7136 46.6753|Jeddah 21.4858 39.1925
+United Arab Emirates|Dubai 25.2048 55.2708|Abu Dhabi 24.4539 54.3773
+Qatar|Doha 25.2854 51.5310
+Oman|Muscat 23.5880 58.3829
+Africa
+Egypt|Cairo 30.0444 31.2357|Alexandria 31.2001 29.9187|Aswan 24.0889 32.8998
+Morocco|Casablanca 33.5731 -7.5898|Marrakesh 31.6295 -7.9811
+Algeria|Algiers 36.7538 3.0588
+Tunisia|Tunis 36.8065 10.1815
+Libya|Tripoli 32.8872 13.1913
+Sudan|Khartoum 15.5007 32.5599
+Ethiopia|Addis Ababa 9.0300 38.7400
+Kenya|Nairobi -1.2921 36.8219|Mombasa -4.0435 39.6682
+Uganda|Kampala 0.3476 32.5825
+Rwanda|Kigali -1.9441 30.0619
+Tanzania|Dar es Salaam -6.7924 39.2083
+Nigeria|Lagos 6.5244 3.3792|Abuja 9.0765 7.3986
+Ghana|Accra 5.6037 -0.1870
+Senegal|Dakar 14.7167 -17.4677
+Côte d'Ivoire|Abidjan 5.3600 -4.0083
+Cameroon|Douala 4.0511 9.7679
+DR Congo|Kinshasa -4.4419 15.2663
+Angola|Luanda -8.8390 13.2894
+Zambia|Lusaka -15.3875 28.3228
+Zimbabwe|Harare -17.8252 31.0335
+Mozambique|Maputo -25.9692 32.5732
+Namibia|Windhoek -22.5609 17.0658
+Botswana|Gaborone -24.6282 25.9231
+South Africa|Johannesburg -26.2041 28.0473|Cape Town -33.9249 18.4241|Durban -29.8587 31.0218|Sutherland -32.3980 20.6630
+Madagascar|Antananarivo -18.8792 47.5079
+Mauritius|Port Louis -20.1609 57.5012
+North America
+United States|New York 40.7128 -74.0060|Los Angeles 34.0522 -118.2437|Chicago 41.8781 -87.6298|Houston 29.7604 -95.3698|Phoenix 33.4484 -112.0740|Philadelphia 39.9526 -75.1652|San Antonio 29.4241 -98.4936|San Diego 32.7157 -117.1611|Dallas 32.7767 -96.7970|San Francisco 37.7749 -122.4194|Seattle 47.6062 -122.3321|Denver 39.7392 -104.9903|Washington, DC 38.9072 -77.0369|Boston 42.3601 -71.0589|Atlanta 33.7490 -84.3880|Miami 25.7617 -80.1918|Orlando 28.5383 -81.3792|Cape Canaveral 28.3922 -80.6077|Minneapolis 44.9778 -93.2650|Detroit 42.3314 -83.0458|Las Vegas 36.1699 -115.1398|Portland 45.5152 -122.6784|Salt Lake City 40.7608 -111.8910|New Orleans 29.9511 -90.0715|Nashville 36.1627 -86.7816|Albuquerque 35.0844 -106.6504|Anchorage 61.2181 -149.9003|Honolulu 21.3069 -157.8583
+Canada|Toronto 43.6532 -79.3832|Montreal 45.5017 -73.5673|Vancouver 49.2827 -123.1207|Calgary 51.0447 -114.0719|Edmonton 53.5461 -113.4938|Ottawa 45.4215 -75.6972|Winnipeg 49.8951 -97.1384|Quebec City 46.8139 -71.2080|Halifax 44.6488 -63.5752|Yellowknife 62.4540 -114.3718
+Mexico|Mexico City 19.4326 -99.1332|Guadalajara 20.6597 -103.3496|Monterrey 25.6866 -100.3161|Cancún 21.1619 -86.8515
+Guatemala|Guatemala City 14.6349 -90.5069
+Costa Rica|San José 9.9281 -84.0907
+Panama|Panama City 8.9824 -79.5199
+Cuba|Havana 23.1136 -82.3666
+Jamaica|Kingston 17.9714 -76.7920
+Dominican Republic|Santo Domingo 18.4861 -69.9312
+Puerto Rico|San Juan 18.4655 -66.1057
+Greenland|Nuuk 64.1814 -51.6941
+South America
+Brazil|São Paulo -23.5505 -46.6333|Rio de Janeiro -22.9068 -43.1729|Brasília -15.7939 -47.8828|Salvador -12.9777 -38.5016|Fortaleza -3.7319 -38.5267|Manaus -3.1190 -60.0217|Porto Alegre -30.0346 -51.2177
+Argentina|Buenos Aires -34.6037 -58.3816|Córdoba -31.4201 -64.1888|Mendoza -32.8895 -68.8458|Ushuaia -54.8019 -68.3030
+Chile|Santiago -33.4489 -70.6693|San Pedro de Atacama -22.9087 -68.1997|Punta Arenas -53.1638 -70.9171
+Peru|Lima -12.0464 -77.0428|Cusco -13.5320 -71.9675
+Colombia|Bogotá 4.7110 -74.0721|Medellín 6.2442 -75.5812
+Venezuela|Caracas 10.4806 -66.9036
+Ecuador|Quito -0.1807 -78.4678
+Bolivia|La Paz -16.4897 -68.1193
+Paraguay|Asunción -25.2637 -57.5759
+Uruguay|Montevideo -34.9011 -56.1645
+French Guiana|Kourou 5.1600 -52.6500
+Oceania
+Australia|Sydney -33.8688 151.2093|Melbourne -37.8136 144.9631|Brisbane -27.4698 153.0251|Perth -31.9505 115.8605|Adelaide -34.9285 138.6007|Canberra -35.2809 149.1300|Hobart -42.8821 147.3272|Darwin -12.4634 130.8456|Alice Springs -23.6980 133.8807|Cairns -16.9186 145.7781
+New Zealand|Auckland -36.8485 174.7633|Wellington -41.2865 174.7762|Christchurch -43.5321 172.6362|Queenstown -45.0312 168.6626
+Fiji|Suva -18.1416 178.4419
+Papua New Guinea|Port Moresby -9.4438 147.1803
+New Caledonia|Nouméa -22.2758 166.4580
+Samoa|Apia -13.8333 -171.7667
+French Polynesia|Papeete -17.5350 -149.5696
+Antarctica
+Antarctica|McMurdo Station -77.8460 166.6760|Rothera -67.5680 -68.1270
+`;
+const CITIES = [];
+{
+  let cont = null;
+  for (const line of CITY_DATA.trim().split('\n')) {
+    if (!line.includes('|')) { cont = line.trim(); continue; }
+    const [country, ...items] = line.split('|');
+    for (const it of items) {
+      const m = it.match(/^(.*) (-?[\d.]+) (-?[\d.]+)$/);
+      CITIES.push({ continent: cont, country, name: m[1], lat: +m[2], lon: +m[3] });
+    }
+  }
+}
+function nearestCity(lat, lon) {
+  let best = null, bd = Infinity;
+  for (const c of CITIES) { const d = gcDistKm(lat, lon, c.lat, c.lon); if (d < bd) { bd = d; best = c; } }
+  return { city: best, km: bd };
+}
+
+/* =====================================================================
+   App state
+   ===================================================================== */
+const S = {
+  satrec: null, tle: null,
+  simMs: Date.now(), playing: true, warpIdx: 1, live: true,
+  view: store.get('view', '3d'),
+  orbits: store.get('orbits', 3),
+  clouds: store.get('clouds', true),
+  follow: false,
+  panelOpen: store.get('panelOpen', window.innerWidth > 640),
+  loc: store.get('loc', null),        // {lat, lon, name}
+  picking: false,
+  passes: null,
+};
+// Time-warp ladder: slider position (−20…20) → speed multiplier. 0 holds time still.
+const WARP = [0, 1, 2, 5, 10, 20, 30, 60, 120, 180, 300, 600, 900, 1200, 1800, 2700, 3600, 7200, 14400, 43200, 86400];
+function warpFactor(i = S.warpIdx) { return Math.sign(i) * WARP[Math.abs(i)]; }
+function warpLabel(i) {
+  const f = WARP[Math.abs(i)], sgn = i < 0 ? '−' : '';
+  if (f === 0) return '×0 · stopped';
+  let rate;
+  if (f < 60) rate = `${f} s/s`;
+  else if (f < 3600) rate = `${f / 60} min/s`;
+  else if (f < 86400) rate = `${f / 3600} h/s`;
+  else rate = `${f / 86400} day/s`;
+  return i < 0 ? `×−${f.toLocaleString('en-GB')} · ${rate} back` : `×${f.toLocaleString('en-GB')} · ${rate}`;
+}
+
+/* =====================================================================
+   Orbital data (TLE) — fetched automatically, cached in localStorage
+   ===================================================================== */
+async function fetchText(url, ms = 12000) {
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
+  try { const r = await fetch(url, { signal: ctl.signal, cache: 'no-store' }); if (!r.ok) throw new Error(r.status); return await r.text(); }
+  finally { clearTimeout(t); }
+}
+const TLE_SOURCES = [
+  { name: 'CelesTrak', get: async () => {
+      const txt = await fetchText(`https://celestrak.org/NORAD/elements/gp.php?CATNR=${NORAD_ID}&FORMAT=TLE`);
+      const l = txt.trim().split(/\r?\n/).map(s => s.trim());
+      const i = l.findIndex(s => s.startsWith('1 '));
+      if (i < 0 || !l[i + 1]?.startsWith('2 ')) throw new Error('bad TLE');
+      return { name: (l[i - 1] || 'ISS (ZARYA)'), line1: l[i], line2: l[i + 1] };
+  } },
+  { name: 'tle.ivanstanojevic.me', get: async () => {
+      const j = JSON.parse(await fetchText(`https://tle.ivanstanojevic.me/api/tle/${NORAD_ID}`));
+      if (!j.line1) throw new Error('bad TLE');
+      return { name: j.name, line1: j.line1, line2: j.line2 };
+  } },
+];
+function tleEpochMs(satrec) {
+  const yr = satrec.epochyr < 57 ? 2000 + satrec.epochyr : 1900 + satrec.epochyr;
+  return Date.UTC(yr, 0, 1) + (satrec.epochdays - 1) * 86400e3;
+}
+function useTle(tle) {
+  const rec = sat.twoline2satrec(tle.line1, tle.line2);
+  if (rec.error) throw new Error('SGP4 could not read the TLE');
+  S.tle = tle; S.satrec = rec; S.epochMs = tleEpochMs(rec);
+  propCache.clear();
+  if (S.loc) scheduleNextPass();
+  updateDataInfo();
+}
+async function loadTle(force = false) {
+  const cached = store.get('tle', null);
+  if (cached && !S.satrec) { try { useTle(cached); } catch {} }
+  if (!force && cached && Date.now() - cached.fetched < TLE_MAX_AGE_MS) return;
+  for (const src of TLE_SOURCES) {
+    try {
+      const t = await src.get();
+      const tle = { ...t, source: src.name, fetched: Date.now() };
+      useTle(tle); store.set('tle', tle);
+      if (force) toast(`Orbital data updated from ${src.name}`);
+      return;
+    } catch (e) { console.warn('TLE source failed', src.name, e); }
+  }
+  if (!S.satrec) {
+    $('dataStatus').textContent = 'Could not download orbital data. Check your connection; retrying in 30 s.';
+    $('dataStatus').classList.add('warn');
+    setTimeout(() => loadTle(true), 30000);
+  } else if (force) toast('Could not reach the data servers; using the copy already loaded.');
+}
+setInterval(() => loadTle(false), 30 * 60e3);
+
+/* ---------- propagation, with a cache on a fixed time grid ---------- */
+const propCache = new Map();
+function propagateRaw(ms) {
+  const d = new Date(ms);
+  const pv = sat.propagate(S.satrec, d);
+  if (!pv || !pv.position || typeof pv.position === 'boolean') return null;
+  const gmst = sat.gstime(d);
+  const ecf = sat.eciToEcf(pv.position, gmst);
+  const gd = sat.eciToGeodetic(pv.position, gmst);
+  return { ms, eci: pv.position, vel: pv.velocity, ecf, gmst, lat: gd.latitude / DEG, lon: gd.longitude / DEG, alt: gd.height };
+}
+function propagateGrid(k) {
+  let p = propCache.get(k);
+  if (p === undefined) {
+    if (propCache.size > 40000) propCache.clear();
+    p = propagateRaw(k * STEP_S * 1000);
+    propCache.set(k, p);
+  }
+  return p;
+}
+// Samples from t0 to t1 (ms): exact end points plus every grid point between.
+function track(t0, t1) {
+  const out = [];
+  const a = propagateRaw(t0); if (a) out.push(a);
+  const k0 = Math.floor(t0 / (STEP_S * 1000)) + 1, k1 = Math.ceil(t1 / (STEP_S * 1000)) - 1;
+  for (let k = k0; k <= k1; k++) { const p = propagateGrid(k); if (p) out.push(p); }
+  const b = propagateRaw(t1); if (b) out.push(b);
+  return out;
+}
+function periodMs() { return S.satrec ? (TAU / S.satrec.no) * 60e3 : 92.9 * 60e3; }
+
+/* ---------- observer geometry ---------- */
+function observerGd(loc) { return { latitude: loc.lat * DEG, longitude: loc.lon * DEG, height: (loc.h || 0) / 1000 }; }
+function lookFrom(loc, p) {
+  const la = sat.ecfToLookAngles(observerGd(loc), p.ecf);
+  return { az: la.azimuth / DEG, el: la.elevation / DEG, range: la.rangeSat };
+}
+function sunAltAt(loc, ms, gmst) {
+  const s = rotZ(sunEci(ms), -gmst);   // ECEF
+  const la = sat.ecfToLookAngles(observerGd(loc), s);
+  return la.elevation / DEG;
+}
+// Estimated visual magnitude: intrinsic −1.3 at 1000 km and half phase, diffuse-sphere phase law.
+function issMagnitude(p, loc) {
+  const sun = sunEci(p.ms);
+  const obsEci = sat.ecfToEci(sat.geodeticToEcf(observerGd(loc)), p.gmst);
+  const toSun = vnorm(vsub(sun, p.eci)), toObs = vsub(obsEci, p.eci);
+  const range = vlen(toObs);
+  const phase = Math.acos(clamp(vdot(toSun, vscale(toObs, 1 / range)), -1, 1));
+  const F = (Math.sin(phase) + (Math.PI - phase) * Math.cos(phase)) / Math.PI;
+  return -1.3 + 5 * Math.log10(range / 1000) - 2.5 * Math.log10(Math.max(1e-4, Math.PI * F));
+}
+
+/* =====================================================================
+   Renderer and scenes
+   ===================================================================== */
+const canvas = $('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: false });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.LinearSRGBColorSpace;   // shaders below do their own gamma
+renderer.setClearColor(0x06080f, 1);
+const MAX_TEX = renderer.capabilities.maxTextureSize;
+const ANISO = renderer.capabilities.getMaxAnisotropy();
+
+const scene3 = new THREE.Scene();
+const camera3 = new THREE.PerspectiveCamera(40, 1, 0.01, 500);
+camera3.position.set(0, 0.8, 4.2);
+const controls = new OrbitControls(camera3, canvas);
+controls.enableDamping = true; controls.dampingFactor = 0.08;
+controls.minDistance = 1.25; controls.maxDistance = 30; controls.enablePan = false;
+controls.rotateSpeed = 0.5; controls.zoomSpeed = 0.8;
+
+const scene2 = new THREE.Scene();
+const camera2 = new THREE.OrthographicCamera(-1, 1, 0.5, -0.5, -10, 10);
+const map2 = { zoom: 1, cx: 0, cy: 0, rect: { x: 0, y: 0, w: 1, h: 1 } };
+
+/* ---------- textures ---------- */
+function blankTex(rgb) {
+  const t = new THREE.DataTexture(new Uint8Array([...rgb, 255]), 1, 1); t.needsUpdate = true; return t;
+}
+const TEX = {
+  day: blankTex([20, 40, 70]), night: blankTex([0, 0, 0]), clouds: blankTex([0, 0, 0]), water: blankTex([0, 0, 0]),
+};
+function prepTex(t, { mips = true } = {}) {
+  t.colorSpace = THREE.NoColorSpace; t.anisotropy = ANISO;
+  t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping;
+  t.minFilter = mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter; t.magFilter = THREE.LinearFilter;
+  t.generateMipmaps = mips; t.needsUpdate = true; return t;
+}
+function loadImg(url) {
+  return new Promise((res, rej) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => res(im); im.onerror = () => rej(new Error('image ' + url)); im.src = url; });
+}
+// Pack one channel of a canvas into a single-channel texture (a quarter of the GPU memory of RGBA).
+function redTextureFrom(src, w, h) {
+  const c = src instanceof HTMLCanvasElement ? src : Object.assign(document.createElement('canvas'), { width: w, height: h });
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  if (c !== src) ctx.drawImage(src, 0, 0, w, h);
+  const rgba = ctx.getImageData(0, 0, w, h).data;
+  const r = new Uint8Array(w * h);
+  // ImageData is top row first; DataTexture expects bottom row first unless flipped, so flip rows here.
+  for (let y = 0; y < h; y++) {
+    const so = (h - 1 - y) * w * 4, d = y * w;
+    for (let x = 0; x < w; x++) r[d + x] = rgba[so + x * 4];
+  }
+  const t = new THREE.DataTexture(r, w, h, THREE.RedFormat, THREE.UnsignedByteType);
+  t.unpackAlignment = 1;
+  return prepTex(t);
+}
+// Assemble an equirectangular map from NASA GIBS WMTS tiles (EPSG:4326, 512 px tiles).
+async function gibsMosaic(layer, date, ext, level, W, onTile) {
+  const cols = 20 * 2 ** (level - 4), rows = cols / 2;
+  const H = W / 2, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  const jobs = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) jobs.push([r, c]);
+  let next = 0, failed = 0;
+  async function worker() {
+    while (next < jobs.length) {
+      const [r, c] = jobs[next++];
+      const url = `https://gibs.earthdata.nasa.gov/wmts/epsg4326/best/${layer}/default/${date}/500m/${level}/${r}/${c}.${ext}`;
+      let im = null;
+      for (let attempt = 0; attempt < 3 && !im; attempt++) { try { im = await loadImg(url); } catch { await new Promise(r => setTimeout(r, 400 * (attempt + 1))); } }
+      if (im) {
+        const x0 = Math.round(c * W / cols), x1 = Math.round((c + 1) * W / cols);
+        const y0 = Math.round(r * H / rows), y1 = Math.round((r + 1) * H / rows);
+        ctx.drawImage(im, x0, y0, x1 - x0, y1 - y0);
+      } else failed++;
+      onTile?.();
+    }
+  }
+  await Promise.all(Array.from({ length: 12 }, worker));
+  if (failed > jobs.length * 0.05) throw new Error(`${failed} tiles failed`);
+  return cv;
+}
+
+/* ---------- shaders ---------- */
+const GLSL_COMMON = /* glsl */`
+  vec3 toLin(vec3 c) { return pow(c, vec3(2.2)); }
+  vec3 toSrgb(vec3 c) { return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)); }
+  vec3 ecefFromUv(vec2 uv) {
+    float lon = (uv.x - 0.5) * 6.2831853, lat = (uv.y - 0.5) * 3.1415927;
+    return vec3(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat));
+  }
+`;
+const earthUniforms = {
+  tDay: { value: TEX.day }, tNight: { value: TEX.night }, tClouds: { value: TEX.clouds }, tWater: { value: TEX.water },
+  uSunW: { value: new THREE.Vector3(1, 0, 0) }, uSunE: { value: new THREE.Vector3(1, 0, 0) },
+  u3D: { value: 1 }, uFullDay: { value: 0 }, uCloudInline: { value: 0 }, uClouds: { value: 1 },
+};
+const earthVert = /* glsl */`
+  varying vec2 vUv; varying vec3 vN; varying vec3 vP;
+  void main() {
+    vUv = uv;
+    vN = normalize(mat3(modelMatrix) * normal);
+    vec4 wp = modelMatrix * vec4(position, 1.0); vP = wp.xyz;
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }`;
+const earthFrag = /* glsl */`
+  uniform sampler2D tDay, tNight, tClouds, tWater;
+  uniform vec3 uSunW, uSunE;
+  uniform float u3D, uFullDay, uCloudInline, uClouds;
+  varying vec2 vUv; varying vec3 vN; varying vec3 vP;
+  ${GLSL_COMMON}
+  void main() {
+    bool is3d = u3D > 0.5;
+    vec3 N = is3d ? normalize(vN) : ecefFromUv(vUv);
+    vec3 S = is3d ? uSunW : uSunE;
+    vec3 V = is3d ? normalize(cameraPosition - vP) : N;
+    float mu = dot(N, S);
+    vec3 day = toLin(texture2D(tDay, vUv).rgb);
+    float lightsRaw = texture2D(tNight, vUv).r;
+    vec3 lights = vec3(1.0, 0.74, 0.45) * pow(lightsRaw, 1.5) * 2.0;
+    float water = texture2D(tWater, vUv).r;
+    float cloud = texture2D(tClouds, vUv).r * uClouds;
+    cloud = smoothstep(0.18, 0.95, cloud);
+
+    float diffuse = max(mu, 0.0);
+    float dayAmt = smoothstep(-0.06, 0.12, mu);            // soft terminator
+    float nightAmt = 1.0 - smoothstep(-0.18, 0.04, mu);    // city lights fade in after sunset
+    if (uFullDay > 0.5) { diffuse = 0.55 + 0.45 * max(dot(N, V), 0.0); dayAmt = 1.0; nightAmt = 0.0; }
+
+    // Sunlit ground, a warm tint along the terminator, and faint "earthshine" so the night side stays readable.
+    vec3 col = day * (diffuse * 1.25);
+    col += day * vec3(1.0, 0.45, 0.2) * 0.14 * exp(-mu * mu / 0.0025) * smoothstep(-0.06, 0.0, mu) * (1.0 - uFullDay);
+    col += day * vec3(0.55, 0.65, 1.0) * 0.045 * (1.0 - dayAmt);
+    // Sun glint on water
+    if (is3d && uFullDay < 0.5) {
+      vec3 H = normalize(S + V);
+      float spec = pow(max(dot(N, H), 0.0), 70.0) * water * diffuse;
+      col += vec3(1.0, 0.92, 0.78) * spec * 0.55 * (1.0 - cloud);
+    }
+    // City lights, dimmed where clouds are in the way
+    col += lights * nightAmt * (1.0 - cloud * 0.8);
+    // On the flat map the clouds are drawn here rather than on a separate shell
+    if (uCloudInline > 0.5) {
+      vec3 cl = vec3(0.95) * (diffuse * 1.1 + 0.03 * (1.0 - dayAmt));
+      col = mix(col, cl, cloud * 0.6);
+    }
+    // Atmospheric haze toward the limb on the 3D globe
+    if (is3d) {
+      float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+      float lit = smoothstep(-0.25, 0.35, mu);
+      vec3 atm = mix(vec3(0.9, 0.45, 0.2), vec3(0.32, 0.58, 1.0), smoothstep(-0.05, 0.3, mu));
+      col = mix(col, atm * (0.6 * lit + 0.02), clamp(fres * 0.75, 0.0, 1.0) * max(lit, 0.08));
+    }
+    gl_FragColor = vec4(toSrgb(col), 1.0);
+  }`;
+const cloudFrag = /* glsl */`
+  uniform sampler2D tClouds; uniform vec3 uSunW; uniform float uFullDay, uClouds;
+  varying vec2 vUv; varying vec3 vN; varying vec3 vP;
+  ${GLSL_COMMON}
+  void main() {
+    vec3 N = normalize(vN), V = normalize(cameraPosition - vP);
+    float mu = dot(N, uSunW);
+    float c = smoothstep(0.18, 0.95, texture2D(tClouds, vUv).r) * uClouds;
+    float diffuse = max(mu, 0.0), dayAmt = smoothstep(-0.06, 0.12, mu);
+    if (uFullDay > 0.5) { diffuse = 0.55 + 0.45 * max(dot(N, V), 0.0); dayAmt = 1.0; }
+    vec3 col = vec3(1.0) * (diffuse * 1.15) + vec3(1.0, 0.5, 0.25) * 0.22 * exp(-mu * mu / 0.005) * (1.0 - uFullDay)
+             + vec3(0.5, 0.6, 0.9) * 0.03 * (1.0 - dayAmt);
+    float a = c * (0.25 + 0.7 * max(dayAmt, uFullDay)) * 0.92;
+    gl_FragColor = vec4(toSrgb(col), a);
+  }`;
+const atmoFrag = /* glsl */`
+  uniform vec3 uSunW; uniform float uRa; uniform float uFullDay;
+  varying vec2 vUv; varying vec3 vN; varying vec3 vP;
+  void main() {
+    // Ray from the camera through this (far-side) point of the shell; b = closest approach to Earth's centre.
+    vec3 d = normalize(vP - cameraPosition);
+    vec3 q = cameraPosition + d * dot(-cameraPosition, d);
+    float b = length(q);
+    if (b < 1.0) discard;
+    float h = (b - 1.0) / (uRa - 1.0);
+    float dens = exp(-h * 4.5) * (1.0 - h);
+    float mu = dot(q / b, uSunW);
+    float lit = smoothstep(-0.3, 0.25, mu);
+    if (uFullDay > 0.5) lit = 0.7;
+    vec3 col = mix(vec3(1.0, 0.45, 0.15), vec3(0.35, 0.62, 1.0), smoothstep(-0.1, 0.35, mu));
+    gl_FragColor = vec4(col * dens * lit * 1.35, 1.0);
+  }`;
+
+/* ---------- 3D objects ---------- */
+const earthGroup = new THREE.Group(); scene3.add(earthGroup);   // rotates with Earth: local frame = ECEF mapped to y-up
+const earthMat = new THREE.ShaderMaterial({ uniforms: earthUniforms, vertexShader: earthVert, fragmentShader: earthFrag });
+const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 256, 128), earthMat);
+earthGroup.add(earth);
+const cloudMat = new THREE.ShaderMaterial({
+  uniforms: { tClouds: earthUniforms.tClouds, uSunW: earthUniforms.uSunW, uFullDay: earthUniforms.uFullDay, uClouds: earthUniforms.uClouds },
+  vertexShader: earthVert, fragmentShader: cloudFrag, transparent: true, depthWrite: false,
+});
+const cloudMesh = new THREE.Mesh(new THREE.SphereGeometry(1.0055, 192, 96), cloudMat);
+cloudMesh.renderOrder = 1; earthGroup.add(cloudMesh);
+const ATMO_R = 1.045;
+const atmoMat = new THREE.ShaderMaterial({
+  uniforms: { uSunW: earthUniforms.uSunW, uRa: { value: ATMO_R }, uFullDay: earthUniforms.uFullDay },
+  vertexShader: earthVert, fragmentShader: atmoFrag, side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+});
+const atmo = new THREE.Mesh(new THREE.SphereGeometry(ATMO_R, 128, 64), atmoMat);
+atmo.renderOrder = 2; scene3.add(atmo);
+
+// Stars
+{
+  const n = 6000, pos = new Float32Array(n * 3), colr = new Float32Array(n * 3);
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < n; i++) {
+    const u = rnd() * 2 - 1, th = rnd() * TAU, r = 200;
+    const s = Math.sqrt(1 - u * u);
+    pos.set([r * s * Math.cos(th), r * u, r * s * Math.sin(th)], i * 3);
+    const b = Math.pow(rnd(), 3.5) * 0.9 + 0.08, t = rnd();
+    colr.set([b * (t < 0.2 ? 0.8 : 1), b * (t < 0.2 ? 0.88 : t > 0.85 ? 0.9 : 1), b * (t > 0.85 ? 0.75 : 1)], i * 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(colr, 3));
+  scene3.add(new THREE.Points(g, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, depthWrite: false })));
+}
+// Sun
+function glowTexture(inner, outer) {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+  const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, inner); g.addColorStop(0.12, inner); g.addColorStop(0.3, outer); g.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c); return t;
+}
+const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture('rgba(255,250,235,1)', 'rgba(255,200,120,0.25)'), blending: THREE.AdditiveBlending, depthWrite: false }));
+sunSprite.scale.set(9, 9, 1); scene3.add(sunSprite);
+
+// Lines: the ISS orbit (inertial, one revolution ahead) and its ground track (on the rotating Earth)
+const lineMats = [];
+function makeLine(width, opacity = 1) {
+  const m = new LineMaterial({ linewidth: width, vertexColors: true, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, worldUnits: false });
+  lineMats.push(m);
+  const l = new Line2(new LineGeometry(), m); l.frustumCulled = false; return l;
+}
+const orbitLine = makeLine(2.2); orbitLine.renderOrder = 4; scene3.add(orbitLine);
+const groundLine = makeLine(1.4, 0.75); groundLine.renderOrder = 3; earthGroup.add(groundLine);
+const sightLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
+  new THREE.LineDashedMaterial({ color: 0x6cc8de, dashSize: 0.01, gapSize: 0.008, transparent: true, opacity: 0.8 }));
+sightLine.renderOrder = 5; sightLine.visible = false; scene3.add(sightLine);
+
+/* ---------- 2D map ---------- */
+const mapMat = new THREE.ShaderMaterial({
+  uniforms: { ...earthUniforms, u3D: { value: 0 }, uCloudInline: { value: 1 } },
+  vertexShader: earthVert, fragmentShader: earthFrag,
+});
+const mapMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 1, 1, 1), mapMat);
+scene2.add(mapMesh);
+function setTex(key, tex) {
+  TEX[key] = tex;
+  const u = { day: 'tDay', night: 'tNight', clouds: 'tClouds', water: 'tWater' }[key];
+  earthUniforms[u].value = tex; mapMat.uniforms[u].value = tex;
+}
+
+/* ---------- texture loading: quick preview first, then full-detail mosaics ---------- */
+const loadState = { parts: {}, done: 0, total: 0 };
+function loaderUpdate(text) {
+  const parts = Object.values(loadState.parts);
+  const tot = parts.reduce((a, p) => a + p.total, 0), got = parts.reduce((a, p) => a + p.got, 0);
+  $('loaderText').textContent = text || `Loading detailed imagery… ${Math.round(100 * got / Math.max(1, tot))}%`;
+  $('loaderBar').style.width = `${100 * got / Math.max(1, tot)}%`;
+  if (tot && got >= tot) setTimeout(() => $('loader').hidden = true, 1200);
+}
+async function loadTextures() {
+  const tl = new THREE.TextureLoader(); tl.setCrossOrigin('anonymous');
+  const quick = (url) => new Promise((res, rej) => tl.load(url, (t) => res(prepTex(t)), undefined, rej));
+  const TG = 'https://cdn.jsdelivr.net/npm/three-globe@2/example/img/';
+  // 1. Quick preview (≈2 MB) so there's an Earth on screen within a second or two.
+  quick(TG + 'earth-blue-marble.jpg').then(t => { if (!TEX.dayHi) setTex('day', t); }).catch(() => {});
+  quick(TG + 'earth-night.jpg').then(t => { if (!TEX.nightHi) setTex('night', t); }).catch(() => {});
+  quick(TG + 'earth-water.png').then(t => setTex('water', t)).catch(() => {});
+  // 2. Full detail: NASA Blue Marble and VIIRS city lights from GIBS, 8192 × 4096 (or the GPU's limit).
+  const W = Math.min(8192, MAX_TEX);
+  const level = W > 5120 ? 4 : 3;
+  const nTiles = 200 * (level === 4 ? 1 : 0.25);
+  const run = (key, total, fn) => { loadState.parts[key] = { total, got: 0 }; return fn(() => { loadState.parts[key].got++; loaderUpdate(); }); };
+  const dayP = run('day', nTiles, (tick) => gibsMosaic('BlueMarble_NextGeneration', '2004-08-01', 'jpeg', level, W, tick))
+    .then(cv => { const t = prepTex(new THREE.CanvasTexture(cv)); TEX.dayHi = true; setTex('day', t); })
+    .catch(e => console.warn('Day imagery', e));
+  const nightP = run('night', nTiles, (tick) => gibsMosaic('VIIRS_CityLights_2012', '2012-01-01', 'jpeg', level, W, tick))
+    .then(cv => { TEX.nightHi = true; setTex('night', redTextureFrom(cv, W, W / 2)); })
+    .catch(e => console.warn('Night imagery', e));
+  // 3. Live cloud cover, composited from weather satellites every few hours (clouds.matteason.co.uk).
+  const CW = MAX_TEX >= 8192 ? 8192 : 4096;
+  loadState.parts.clouds = { total: 1, got: 0 };
+  const cloudP = loadImg(`https://clouds.matteason.co.uk/images/${CW}x${CW / 2}/clouds.jpg`)
+    .then(im => { setTex('clouds', redTextureFrom(im, CW, CW / 2)); })
+    .catch(e => { console.warn('Clouds', e); toast('Live cloud map unavailable'); })
+    .finally(() => { loadState.parts.clouds.got = 1; loaderUpdate(); });
+  loaderUpdate();
+  await Promise.all([dayP, nightP, cloudP]);
+  loaderUpdate('Imagery loaded');
+}
+
+/* =====================================================================
+   Labels (HTML, positioned over the 3D view)
+   ===================================================================== */
+const ISS_SVG = `<svg viewBox="-16 -16 32 32" aria-hidden="true">
+  <g stroke="#9cc0ff" stroke-width="0.6" fill="#2f5fa0">
+    <rect x="-14" y="-10" width="4" height="8"/><rect x="-9" y="-10" width="4" height="8"/>
+    <rect x="-14" y="2" width="4" height="8"/><rect x="-9" y="2" width="4" height="8"/>
+    <rect x="5" y="-10" width="4" height="8"/><rect x="10" y="-10" width="4" height="8"/>
+    <rect x="5" y="2" width="4" height="8"/><rect x="10" y="2" width="4" height="8"/>
+  </g>
+  <rect x="-15" y="-1" width="30" height="2" fill="#e9c98a"/>
+  <rect x="-1.8" y="-6" width="3.6" height="12" rx="1" fill="#f2efe6"/>
+  <rect x="-4" y="-3" width="8" height="2" fill="#d8d3c8"/>
+</svg>`;
+const issMark = document.createElement('div'); issMark.className = 'mark iss'; issMark.innerHTML = ISS_SVG + '<span>ISS</span>';
+const locMark = document.createElement('div'); locMark.className = 'mark loc'; locMark.innerHTML = '<span class="pip"></span><span class="t"></span>';
+$('labels').append(issMark, locMark);
+const issIconImg = new Image(); issIconImg.src = 'data:image/svg+xml;utf8,' + encodeURIComponent(ISS_SVG.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" '));
+function placeMark(el, x, y, show) {
+  if (!show) { el.style.display = 'none'; return; }
+  el.style.display = ''; el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+}
+function occludedByEarth(P, C) {
+  const d = P.clone().sub(C), a = d.dot(d), b = 2 * C.dot(d), c = C.dot(C) - 1, disc = b * b - 4 * a * c;
+  if (disc < 0) return false;
+  const t = (-b - Math.sqrt(disc)) / (2 * a);
+  return t > 0 && t < 0.999;
+}
+
+/* =====================================================================
+   Layout and the 2D map transform
+   ===================================================================== */
+const overlay = $('overlay'), octx = overlay.getContext('2d');
+let W = 1, H = 1, DPR = 1;
+function layout() {
+  W = window.innerWidth; H = window.innerHeight; DPR = Math.min(window.devicePixelRatio, 2);
+  renderer.setPixelRatio(DPR); renderer.setSize(W, H, false);
+  overlay.width = Math.round(W * DPR); overlay.height = Math.round(H * DPR);
+  camera3.aspect = W / H; camera3.updateProjectionMatrix();
+  lineMats.forEach(m => m.resolution.set(W, H));
+  const panel = $('panel');
+  const panelW = (S.panelOpen && W > 640) ? panel.offsetWidth + 28 : 0;
+  const railH = $('rail').offsetHeight + 28;
+  map2.rect = { x: 0, y: 0, w: Math.max(100, W - panelW), h: Math.max(100, H - railH) };
+  clampMap();
+}
+function mapK() { return map2.rect.w / 2 * map2.zoom; }   // CSS px per map unit (map is 2 × 1 units)
+function clampMap() {
+  const k = mapK(), hw = map2.rect.w / (2 * k), hh = map2.rect.h / (2 * k);
+  map2.cx = clamp(map2.cx, -1 + hw, 1 - hw);
+  map2.cy = hh >= 0.5 ? 0 : clamp(map2.cy, -0.5 + hh, 0.5 - hh);
+  camera2.left = map2.cx - hw; camera2.right = map2.cx + hw; camera2.top = map2.cy + hh; camera2.bottom = map2.cy - hh;
+  camera2.updateProjectionMatrix();
+}
+function llToScreen(lat, lon) {
+  const k = mapK(), r = map2.rect;
+  return [r.x + r.w / 2 + (lon / 180 - map2.cx) * k, r.y + r.h / 2 - (lat / 180 - map2.cy) * k];
+}
+function screenToLl(x, y) {
+  const k = mapK(), r = map2.rect;
+  const X = (x - r.x - r.w / 2) / k + map2.cx, Y = -(y - r.y - r.h / 2) / k + map2.cy;
+  if (Math.abs(X) > 1 || Math.abs(Y) > 0.5) return null;
+  return { lat: Y * 180, lon: X * 180 };
+}
+function screenToLl3(x, y) {
+  const ndc = new THREE.Vector2(x / W * 2 - 1, -(y / H) * 2 + 1);
+  const rc = new THREE.Raycaster(); rc.setFromCamera(ndc, camera3);
+  const o = rc.ray.origin, d = rc.ray.direction;
+  const b = o.dot(d), c = o.dot(o) - 1, disc = b * b - c;
+  if (disc < 0) return null;
+  const P = o.clone().addScaledVector(d, -b - Math.sqrt(disc));
+  const L = earthGroup.worldToLocal(P);           // three local (x, y, z) = ECEF (x, z, −y)
+  return { lat: Math.asin(clamp(L.y, -1, 1)) / DEG, lon: Math.atan2(-L.z, L.x) / DEG };
+}
+
+/* =====================================================================
+   2D overlay: graticule, ground tracks, footprint, markers
+   ===================================================================== */
+function strokeTrack(ctx, pts) {
+  // pts: [{lat, lon}], split at the antimeridian with interpolated edge points
+  ctx.beginPath();
+  let prev = null;
+  for (const p of pts) {
+    const [x, y] = llToScreen(p.lat, p.lon);
+    if (!prev) ctx.moveTo(x, y);
+    else if (Math.abs(p.lon - prev.lon) > 180) {
+      const lon2 = p.lon > prev.lon ? p.lon - 360 : p.lon + 360;
+      const edge = prev.lon > 0 ? 180 : -180;
+      const f = (edge - prev.lon) / (lon2 - prev.lon);
+      const latE = prev.lat + f * (p.lat - prev.lat);
+      ctx.lineTo(...llToScreen(latE, edge));
+      ctx.moveTo(...llToScreen(latE, -edge));
+      ctx.lineTo(x, y);
+    } else ctx.lineTo(x, y);
+    prev = p;
+  }
+  ctx.stroke();
+}
+function footprint(lat, lon, altKm, n = 120) {
+  const lam = Math.acos(RE / (RE + altKm)), out = [];
+  const f1 = lat * DEG, l1 = lon * DEG;
+  for (let i = 0; i <= n; i++) {
+    const br = i / n * TAU;
+    const f2 = Math.asin(Math.sin(f1) * Math.cos(lam) + Math.cos(f1) * Math.sin(lam) * Math.cos(br));
+    const l2 = l1 + Math.atan2(Math.sin(br) * Math.sin(lam) * Math.cos(f1), Math.cos(lam) - Math.sin(f1) * Math.sin(f2));
+    out.push({ lat: f2 / DEG, lon: wrapLon(l2 / DEG) });
+  }
+  return out;
+}
+function drawOverlay2D(iss) {
+  const ctx = octx, r = map2.rect;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
+  // graticule
+  ctx.lineWidth = 1;
+  for (let lon = -150; lon <= 150; lon += 30) {
+    ctx.strokeStyle = lon === 0 ? 'rgba(201,164,92,0.32)' : 'rgba(201,164,92,0.13)';
+    ctx.beginPath(); ctx.moveTo(...llToScreen(90, lon)); ctx.lineTo(...llToScreen(-90, lon)); ctx.stroke();
+  }
+  for (let lat = -60; lat <= 60; lat += 30) {
+    ctx.strokeStyle = lat === 0 ? 'rgba(201,164,92,0.32)' : 'rgba(201,164,92,0.13)';
+    ctx.beginPath(); ctx.moveTo(...llToScreen(lat, -180)); ctx.lineTo(...llToScreen(lat, 180)); ctx.stroke();
+  }
+  ctx.font = '10px "IBM Plex Mono", monospace'; ctx.fillStyle = 'rgba(232,226,210,0.45)';
+  for (let lat = -60; lat <= 60; lat += 30) { const [x, y] = llToScreen(lat, -180); ctx.fillText(`${Math.abs(lat)}°${lat > 0 ? 'N' : lat < 0 ? 'S' : ''}`, Math.max(x, r.x) + 4, y - 3); }
+  for (let lon = -150; lon <= 150; lon += 30) { const [x, y] = llToScreen(-90, lon); ctx.fillText(`${Math.abs(lon)}°${lon > 0 ? 'E' : lon < 0 ? 'W' : ''}`, x + 3, Math.min(y, r.y + r.h) - 4); }
+
+  if (iss) {
+    const P = periodMs(), t = S.simMs;
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    // previous orbit
+    ctx.setLineDash([4, 5]); ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(180,190,210,0.45)';
+    strokeTrack(ctx, track(t - P, t));
+    ctx.setLineDash([]);
+    // future orbits, fading a little with each one
+    const N = S.orbits;
+    for (let k = N - 1; k >= 0; k--) {
+      const a = N === 1 ? 1 : 1 - 0.72 * k / (N - 1);
+      const hue = 42 - 14 * k / Math.max(1, N - 1);
+      ctx.strokeStyle = `hsla(${hue}, 85%, ${70 - 10 * k / Math.max(1, N - 1)}%, ${a})`;
+      ctx.lineWidth = k === 0 ? 2.4 : 1.7;
+      strokeTrack(ctx, track(t + k * P, t + (k + 1) * P));
+    }
+    // ten-minute ticks along the next orbit
+    ctx.fillStyle = 'rgba(255,236,190,0.9)'; ctx.font = '9.5px "IBM Plex Mono", monospace';
+    for (let m = 10; m * 60e3 < P; m += 10) {
+      const p = propagateRaw(t + m * 60e3); if (!p) continue;
+      const [x, y] = llToScreen(p.lat, p.lon);
+      ctx.beginPath(); ctx.arc(x, y, 2.4, 0, TAU); ctx.fill();
+      if (map2.zoom > 1.3 || m % 20 === 0) ctx.fillText(`+${m}m`, x + 5, y - 4);
+    }
+    // footprint: where the ISS is above the horizon
+    ctx.strokeStyle = 'rgba(255,236,190,0.55)'; ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
+    strokeTrack(ctx, footprint(iss.lat, iss.lon, iss.alt)); ctx.setLineDash([]);
+  }
+  // subsolar point
+  {
+    const gmst = sat.gstime(new Date(S.simMs)), s = vnorm(rotZ(sunEci(S.simMs), -gmst));
+    const [x, y] = llToScreen(Math.asin(s.z) / DEG, Math.atan2(s.y, s.x) / DEG);
+    const g = ctx.createRadialGradient(x, y, 0, x, y, 14); g.addColorStop(0, 'rgba(255,240,200,0.95)'); g.addColorStop(0.35, 'rgba(255,210,120,0.5)'); g.addColorStop(1, 'rgba(255,200,100,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 14, 0, TAU); ctx.fill();
+  }
+  // observer
+  if (S.loc) {
+    const [x, y] = llToScreen(S.loc.lat, S.loc.lon);
+    ctx.save(); ctx.translate(x, y); ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = '#6cc8de'; ctx.shadowColor = '#6cc8de'; ctx.shadowBlur = 8; ctx.fillRect(-4, -4, 8, 8); ctx.restore();
+    ctx.font = '11px "IBM Plex Mono", monospace'; ctx.fillStyle = '#6cc8de';
+    ctx.fillText(shortLocName(), x + 9, y + 4);
+  }
+  // the ISS
+  if (iss) {
+    const [x, y] = llToScreen(iss.lat, iss.lon);
+    const ahead = propagateRaw(S.simMs + 30e3);
+    let ang = 0;
+    if (ahead) { let dl = ahead.lon - iss.lon; if (dl > 180) dl -= 360; if (dl < -180) dl += 360; ang = Math.atan2(-(ahead.lat - iss.lat), dl); }
+    ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+    ctx.shadowColor = 'rgba(255,230,170,0.9)'; ctx.shadowBlur = 10;
+    if (issIconImg.complete) ctx.drawImage(issIconImg, -17, -17, 34, 34);
+    ctx.restore();
+    ctx.font = '500 11px "IBM Plex Mono", monospace'; ctx.fillStyle = '#fff';
+    ctx.shadowColor = '#06080f'; ctx.shadowBlur = 4;
+    ctx.fillText('ISS', x + 18, y - 10); ctx.shadowBlur = 0;
+  }
+  ctx.restore();
+}
+function shortLocName() { return S.loc ? (S.loc.name || `${fmtLat(S.loc.lat)}, ${fmtLon(S.loc.lon)}`) : ''; }
+
+/* =====================================================================
+   Per-frame scene update
+   ===================================================================== */
+const tmpV = new THREE.Vector3();
+let lastIss = null;
+function locLocal3(loc, r = 1.0) {   // observer position in earthGroup's local frame
+  const la = loc.lat * DEG, lo = loc.lon * DEG;
+  return new THREE.Vector3(r * Math.cos(la) * Math.cos(lo), r * Math.sin(la), -r * Math.cos(la) * Math.sin(lo));
+}
+function update3D(iss, gmst, sunU) {
+  earthGroup.rotation.y = gmst;
+  earthGroup.updateMatrixWorld(true);
+  toThree(sunU, 1, earthUniforms.uSunW.value);
+  sunSprite.position.copy(earthUniforms.uSunW.value).multiplyScalar(150);
+  if (!iss) return;
+  const P = periodMs(), t = S.simMs;
+  // orbit, one revolution ahead, fading toward the far end
+  const pts = track(t, t + P), pos = [], col = [];
+  pts.forEach((p, i) => {
+    toThree(p.eci, 1 / RE, tmpV); pos.push(tmpV.x, tmpV.y, tmpV.z);
+    const f = 1 - 0.85 * i / (pts.length - 1);
+    col.push(0.94 * f, 0.78 * f, 0.47 * f);
+  });
+  if (pos.length >= 6) { orbitLine.geometry.dispose(); orbitLine.geometry = new LineGeometry(); orbitLine.geometry.setPositions(pos); orbitLine.geometry.setColors(col); }
+  // ground track on the surface (half an orbit behind, one ahead)
+  const g = track(t - P / 2, t + P), gp = [], gc = [];
+  for (const p of g) {
+    const la = p.lat * DEG, lo = p.lon * DEG, r = 1.0035;
+    gp.push(r * Math.cos(la) * Math.cos(lo), r * Math.sin(la), -r * Math.cos(la) * Math.sin(lo));
+    const fut = p.ms >= t;
+    const f = fut ? 0.75 * (1 - 0.6 * (p.ms - t) / P) : 0.22;
+    gc.push((fut ? 0.95 : 0.7) * f, (fut ? 0.8 : 0.75) * f, (fut ? 0.5 : 0.85) * f);
+  }
+  if (gp.length >= 6) { groundLine.geometry.dispose(); groundLine.geometry = new LineGeometry(); groundLine.geometry.setPositions(gp); groundLine.geometry.setColors(gc); }
+  groundLine.visible = true;
+
+  const issW = toThree(iss.eci, 1 / RE, new THREE.Vector3());
+  // follow: keep the camera above the ISS
+  if (S.follow) {
+    const dist = camera3.position.length();
+    const want = issW.clone().normalize().multiplyScalar(dist);
+    camera3.position.lerp(want, 1 - Math.exp(-S.frameDt / 200)).setLength(dist);
+  }
+  // labels
+  const C = camera3.position;
+  const sp = issW.clone().project(camera3);
+  placeMark(issMark, (sp.x + 1) / 2 * W, (1 - sp.y) / 2 * H, sp.z < 1 && !occludedByEarth(issW, C));
+  issMark.querySelector('span').textContent = 'ISS';
+  if (S.loc) {
+    const Lw = earthGroup.localToWorld(locLocal3(S.loc, 1.002));
+    const lp = Lw.clone().project(camera3);
+    const facing = Lw.clone().normalize().dot(C.clone().sub(Lw)) > 0;
+    placeMark(locMark, (lp.x + 1) / 2 * W, (1 - lp.y) / 2 * H, facing && lp.z < 1);
+    const look = lookFrom(S.loc, iss);
+    if (look.el > 0) {
+      sightLine.geometry.setFromPoints([Lw, issW]); sightLine.computeLineDistances(); sightLine.visible = true;
+    } else sightLine.visible = false;
+  } else { placeMark(locMark, 0, 0, false); sightLine.visible = false; }
+}
+
+/* =====================================================================
+   Info panel, clock and data status (updated a few times a second)
+   ===================================================================== */
+const fmtLocalClock = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short' });
+const fmtUtcClock = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC' });
+const fmtShort = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+function setText(id, s) { const e = $(id); if (e.textContent !== s) e.textContent = s; }
+function updateDataInfo() {
+  if (!S.tle) return;
+  const age = Date.now() - S.epochMs;
+  setText('dSrc', S.tle.source || '–');
+  setText('dEpoch', fmtUtcClock.format(new Date(S.epochMs)).replace(/:\d\d$/, '') + ' UTC');
+  setText('dAge', fmtDur(age / 1000) + ' old');
+  $('tleRaw').textContent = `${S.tle.name}\n${S.tle.line1}\n${S.tle.line2}`;
+}
+function nextShadowChange(t0, sunlitNow) {
+  // scan ahead up to one orbit in 30 s steps, then bisect to the second
+  const P = periodMs();
+  const lit = (ms) => { const p = propagateRaw(ms); return p ? !inShadow(p.eci, vnorm(sunEci(ms))) : sunlitNow; };
+  let a = t0;
+  for (let dt = 30e3; dt <= P * 1.05; dt += 30e3) {
+    const b = t0 + dt;
+    if (lit(b) !== sunlitNow) {
+      let lo = a, hi = b;
+      for (let i = 0; i < 15; i++) { const m = (lo + hi) / 2; if (lit(m) === sunlitNow) lo = m; else hi = m; }
+      return hi;
+    }
+    a = b;
+  }
+  return null;
+}
+function updatePanel(iss) {
+  const now = S.simMs;
+  $('clockLocal').textContent = fmtLocalClock.format(new Date(now));
+  $('clockUtc').textContent = fmtUtcClock.format(new Date(now)) + ' UTC';
+  const live = S.live && S.playing && S.warpIdx === 1;
+  $('live').classList.toggle('on', live);
+  $('live').textContent = live ? 'LIVE' : (now > Date.now() ? 'FUTURE' : 'PAST');
+  if (!S.satrec) return;
+  const age = (now - S.epochMs) / 86400e3;
+  const ds = $('dataStatus');
+  if (Math.abs(age) > 14) { ds.textContent = `This time is ${fmt(Math.abs(age), 0)} days from the orbital data's epoch, so the position is only a rough guide.`; ds.classList.add('warn'); }
+  else { ds.textContent = `Orbital data: ${S.tle.source}, epoch ${fmtDur((Date.now() - S.epochMs) / 1000)} ago`; ds.classList.remove('warn'); }
+  if (!iss) return;
+  const rec = S.satrec;
+  setText('pLat', fmtLat(iss.lat)); setText('pLon', fmtLon(iss.lon));
+  setText('pAlt', `${fmt(iss.alt, 1)} km`);
+  const v = vlen(iss.vel);
+  setText('pSpd', `${fmt(v, 3)} km/s · ${fmt(v * 3600, 0)} km/h`);
+  const omega = v3(0, 0, 7.2921159e-5);
+  const vr = vsub(iss.vel, vcross(omega, iss.eci));
+  setText('pGs', `${fmt(vlen(vr) * RE / vlen(iss.eci) * 3600, 0)} km/h`);
+  const sunU = vnorm(sunEci(now));
+  const lit = !inShadow(iss.eci, sunU);
+  $('pSun').innerHTML = lit ? '<span class="badge sun">In sunlight</span>' : '<span class="badge shadow">In Earth’s shadow</span>';
+  if (!updatePanel.nextAt || Math.abs(now - updatePanel.calcAt) > 20e3 * Math.max(1, Math.abs(warpFactor())) || updatePanel.lit !== lit) {
+    updatePanel.nextAt = nextShadowChange(now, lit); updatePanel.calcAt = now; updatePanel.lit = lit;
+  }
+  setText('pShadowLbl', lit ? 'Enters shadow' : 'Back in sunlight');
+  setText('pShadow', updatePanel.nextAt ? `in ${fmtDur((updatePanel.nextAt - now) / 1000)}` : 'not this orbit');
+  const hU = vnorm(vcross(iss.eci, iss.vel));
+  setText('pBeta', `${fmt(Math.asin(clamp(vdot(sunU, hU), -1, 1)) / DEG, 1)}°`);
+  // orbit numbers
+  const P = periodMs();
+  const revEpoch = parseInt(S.tle.line2.substring(63, 68), 10) || 0;
+  const u0 = ((rec.argpo + rec.mo) / TAU) % 1;
+  setText('pRev', fmt(Math.floor(revEpoch + u0 + (now - S.epochMs) / P), 0));
+  const n = rec.no / 60, a = Math.cbrt(MU / (n * n));
+  setText('oPer', `${fmtDur(P / 1000)}`);
+  setText('oMm', fmt(rec.no * 1440 / TAU, 4));
+  setText('oInc', `${fmt(rec.inclo / DEG, 3)}°`);
+  setText('oPe', `${fmt(a * (1 - rec.ecco) - RE, 1)} km`);
+  setText('oAp', `${fmt(a * (1 + rec.ecco) - RE, 1)} km`);
+  setText('oSma', `${fmt(a, 1)} km`);
+  setText('oEcc', fmt(rec.ecco, 7));
+  const dtMin = (now - S.epochMs) / 60e3;
+  const nodedot = rec.nodedot ?? (-1.5 * rec.no * J2 * (RE / (a * (1 - rec.ecco ** 2))) ** 2 * Math.cos(rec.inclo));
+  setText('oRaan', `${fmt((((rec.nodeo + nodedot * dtMin) / DEG) % 360 + 360) % 360, 2)}°`);
+  setText('oDrift', `${fmt(nodedot * 1440 / DEG, 2)}°/day`);
+  const argpdot = rec.argpdot ?? 0;
+  setText('oArgp', `${fmt((((rec.argpo + argpdot * dtMin) / DEG) % 360 + 360) % 360, 2)}°`);
+  if (S.loc) {
+    const lk = lookFrom(S.loc, iss);
+    setText('lAz', `${fmt(lk.az, 1)}° ${compass(lk.az)}`);
+    setText('lEl', lk.el > 0 ? `${fmt(lk.el, 1)}° (in view)` : `${fmt(lk.el, 1)}° (below)`);
+    setText('lRng', `${fmt(lk.range, 0)} km`);
+    const np = S.nextPass;
+    setText('lNext', np === undefined ? 'calculating…' : np ? `${fmtShort.format(new Date(np.vis.start))}` : 'none in 10 days');
+    $('lNext').title = np ? `Brightest about ${np.vis.minMag.toFixed(1)}, up to ${Math.round(np.vis.maxEl)}° high` : '';
+  }
+  updateDataInfo();
+}
+
+/* =====================================================================
+   Main loop
+   ===================================================================== */
+let lastFrame = Date.now(), lastPanel = 0;
+function frame(nowPerf) {
+  const wall = Date.now(), dt = wall - lastFrame; lastFrame = wall; S.frameDt = dt;
+  if (S.playing) {
+    S.simMs += dt * warpFactor();
+    if (S.live && S.warpIdx === 1) S.simMs = wall;   // stay locked to the real clock
+  }
+  const d = new Date(S.simMs), gmst = sat.gstime(d);
+  const sunU = vnorm(sunEci(S.simMs));
+  const sE = rotZ(sunU, -gmst); earthUniforms.uSunE.value.set(sE.x, sE.y, sE.z);
+  const iss = S.satrec ? propagateRaw(S.simMs) : null;
+  lastIss = iss;
+  if (S.view === '3d') {
+    update3D(iss, gmst, sunU);
+    controls.update();
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, W, H);
+    renderer.render(scene3, camera3);
+  } else {
+    if (S.follow && iss) { map2.cx = iss.lon / 180; map2.cy = iss.lat / 180; }
+    clampMap();
+    const r = map2.rect;
+    renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H); renderer.clear();
+    renderer.setViewport(r.x, H - r.y - r.h, r.w, r.h); renderer.setScissor(r.x, H - r.y - r.h, r.w, r.h); renderer.setScissorTest(true);
+    renderer.render(scene2, camera2);
+    renderer.setScissorTest(false);
+    drawOverlay2D(iss);
+  }
+  if (nowPerf - lastPanel > 250) { lastPanel = nowPerf; updatePanel(iss); }
+  requestAnimationFrame(frame);
+}
+
+/* =====================================================================
+   Controls
+   ===================================================================== */
+function setPlaying(p) { S.playing = p; if (!p) S.live = false; $('playBtn').textContent = p ? 'Pause' : 'Play'; $('playBtn').classList.toggle('primary', p); }
+function setWarp(i) { S.warpIdx = clamp(i, -20, 20); if (S.warpIdx !== 1) S.live = false; $('warp').value = S.warpIdx; $('warpVal').textContent = warpLabel(S.warpIdx); }
+function goNow() { S.simMs = Date.now(); setWarp(1); setPlaying(true); S.live = true; }
+function setView(v) {
+  S.view = v; store.set('view', v);
+  $('v3d').classList.toggle('on', v === '3d'); $('v2d').classList.toggle('on', v === '2d');
+  $('orbitsGrp').hidden = v !== '2d';
+  controls.enabled = v === '3d';
+  if (v === '3d') { octx.setTransform(1, 0, 0, 1, 0, 0); octx.clearRect(0, 0, overlay.width, overlay.height); }
+  else { placeMark(issMark, 0, 0, false); placeMark(locMark, 0, 0, false); }
+  $('pickWhat').textContent = v === '3d' ? 'globe' : 'map';
+  layout();
+}
+function setFollow(f) {
+  S.follow = f; $('followBtn').classList.toggle('on', f);
+  controls.enableRotate = !f;
+  if (!f) controls.update();
+}
+function setClouds(c) { S.clouds = c; store.set('clouds', c); earthUniforms.uClouds.value = c ? 1 : 0; $('cloudBtn').classList.toggle('on', c); }
+function setPanel(open) {
+  S.panelOpen = open; store.set('panelOpen', open);
+  $('panel').hidden = !open; $('panelTab').hidden = open;
+  layout();
+}
+$('playBtn').onclick = () => setPlaying(!S.playing);
+$('nowBtn').onclick = goNow;
+$('warp').oninput = (e) => setWarp(+e.target.value);
+$('v3d').onclick = () => setView('3d');
+$('v2d').onclick = () => setView('2d');
+$('orbits').oninput = (e) => { S.orbits = +e.target.value; $('orbitsVal').textContent = S.orbits; store.set('orbits', S.orbits); };
+$('followBtn').onclick = () => setFollow(!S.follow);
+$('cloudBtn').onclick = () => setClouds(!S.clouds);
+$('panelClose').onclick = () => setPanel(false);
+$('panelTab').onclick = () => setPanel(true);
+$('refreshTle').onclick = () => loadTle(true);
+window.addEventListener('resize', layout);
+document.addEventListener('keydown', (e) => {
+  if (e.target.matches('input, select, textarea')) { if (e.key === 'Escape') e.target.blur(); return; }
+  if (e.key === 'Escape') {
+    if (S.picking) return endPick();
+    if (!$('locDialog').hidden) return closeLocDialog();
+    if (!$('passes').hidden) return closePasses();
+  }
+  if (!$('locDialog').hidden || !$('passes').hidden) return;
+  if (e.key === ' ') { e.preventDefault(); setPlaying(!S.playing); }
+  else if (e.key === 'n' || e.key === 'N') goNow();
+  else if (e.key === 'ArrowRight') setWarp(S.warpIdx + 1);
+  else if (e.key === 'ArrowLeft') setWarp(S.warpIdx - 1);
+  else if (e.key === '2') setView('2d');
+  else if (e.key === '3') setView('3d');
+});
+
+/* ---------- pointer handling: 2D pan/zoom and location picking ---------- */
+let ptr = null;
+canvas.addEventListener('pointerdown', (e) => {
+  ptr = { x: e.clientX, y: e.clientY, cx: map2.cx, cy: map2.cy, t: performance.now(), moved: false };
+  if (S.view === '2d') canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (S.picking) {
+    const ll = S.view === '3d' ? screenToLl3(e.clientX, e.clientY) : screenToLl(e.clientX, e.clientY);
+    $('pickCoords').textContent = ll ? `${fmtLat(ll.lat)}, ${fmtLon(ll.lon)}` : '–';
+  }
+  if (!ptr) return;
+  const dx = e.clientX - ptr.x, dy = e.clientY - ptr.y;
+  if (Math.hypot(dx, dy) > 4) ptr.moved = true;
+  if (S.view === '2d' && ptr.moved && !S.follow) {
+    const k = mapK(); map2.cx = ptr.cx - dx / k; map2.cy = ptr.cy + dy / k; clampMap();
+  }
+});
+canvas.addEventListener('pointerup', (e) => {
+  if (ptr && !ptr.moved && S.picking) {
+    const ll = S.view === '3d' ? screenToLl3(e.clientX, e.clientY) : screenToLl(e.clientX, e.clientY);
+    if (ll) { setLocation(namedLocation(ll.lat, ll.lon)); endPick(); }
+  }
+  ptr = null;
+});
+canvas.addEventListener('wheel', (e) => {
+  if (S.view !== '2d') return;
+  e.preventDefault();
+  const before = screenToLl(e.clientX, e.clientY);
+  map2.zoom = clamp(map2.zoom * Math.exp(-e.deltaY * 0.0015), 1, 12);
+  clampMap();
+  if (before && !S.follow) {
+    const k = mapK(), r = map2.rect;
+    map2.cx = before.lon / 180 - (e.clientX - r.x - r.w / 2) / k;
+    map2.cy = before.lat / 180 + (e.clientY - r.y - r.h / 2) / k;
+    clampMap();
+  }
+}, { passive: false });
+canvas.addEventListener('dblclick', () => { if (S.view === '2d') { map2.zoom = 1; map2.cx = 0; map2.cy = 0; clampMap(); } });
+
+/* =====================================================================
+   Location: dialog, city list, coordinates, picking on the globe
+   ===================================================================== */
+function namedLocation(lat, lon) {
+  const { city, km } = nearestCity(lat, lon);
+  const name = km < 60 ? (km < 8 ? `${city.name}, ${city.country}` : `near ${city.name}`) : null;
+  return { lat, lon, name };
+}
+function setLocation(loc) {
+  S.loc = loc;
+  if (loc) store.set('loc', loc); else store.del('loc');
+  S.passes = null; S.weather = null; S.nextPass = undefined;
+  $('locSection').hidden = !loc;
+  $('passBtn').disabled = !loc;
+  $('passBtn').title = loc ? 'Show forthcoming passes you can see from here' : 'Set a location first';
+  $('locBtn').textContent = loc ? '◆ ' + truncate(shortLocName().split(',')[0], 16) : 'Set location';
+  $('locBtn').title = loc ? `Location: ${shortLocName()} (click to change)` : 'Choose where you are';
+  $('locName').textContent = loc ? truncate(shortLocName(), 26) : 'your location';
+  $('locSel').textContent = loc ? `${shortLocName()} · ${fmtLat(loc.lat)}, ${fmtLon(loc.lon)}` : 'No location set';
+  locMark.querySelector('.t').textContent = loc ? shortLocName() : '';
+  if (loc) { toast(`Location set: ${shortLocName()}`); scheduleNextPass(); }
+  renderCityList($('citySearch').value);
+}
+function truncate(s, n) { return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+
+function openLocDialog(tab = 'cities') {
+  $('locDialog').hidden = false;
+  showLocTab(tab);
+  renderCityList($('citySearch').value);
+  if (S.loc) { $('latIn').value = S.loc.lat.toFixed(4); $('lonIn').value = S.loc.lon.toFixed(4); $('nameIn').value = S.loc.name || ''; }
+  setTimeout(() => (tab === 'cities' ? $('citySearch') : $('latIn')).focus(), 30);
+}
+function closeLocDialog() { $('locDialog').hidden = true; }
+function showLocTab(tab) {
+  document.querySelectorAll('#locDialog [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  document.querySelectorAll('#locDialog [data-pane]').forEach(p => p.hidden = p.dataset.pane !== tab);
+}
+document.querySelectorAll('#locDialog [data-tab]').forEach(b => b.onclick = () => showLocTab(b.dataset.tab));
+$('locBtn').onclick = () => openLocDialog();
+$('locClose').onclick = closeLocDialog;
+$('locDialog').addEventListener('pointerdown', (e) => { if (e.target === $('locDialog')) closeLocDialog(); });
+$('locClear').onclick = () => { setLocation(null); toast('Location cleared'); };
+
+const norm = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+function cityButton(c, withCountry) {
+  const sel = S.loc && Math.abs(S.loc.lat - c.lat) < 1e-4 && Math.abs(S.loc.lon - c.lon) < 1e-4;
+  return `<button data-city="${CITIES.indexOf(c)}" class="${sel ? 'sel' : ''}">${c.name}${withCountry ? `<small>${c.country}</small>` : ''}</button>`;
+}
+function renderCityList(q = '') {
+  const list = $('cityList');
+  q = norm(q.trim());
+  if (q) {
+    const hits = CITIES.filter(c => norm(`${c.name} ${c.country} ${c.continent}`).includes(q));
+    list.className = 'flat';
+    list.innerHTML = hits.length ? `<div class="cities">${hits.slice(0, 80).map(c => cityButton(c, true)).join('')}</div>` : '<p class="muted">No matching cities. Try the Latitude / longitude tab.</p>';
+    return;
+  }
+  list.className = '';
+  const conts = [...new Set(CITIES.map(c => c.continent))];
+  const selCont = S.loc && CITIES.find(c => Math.abs(S.loc.lat - c.lat) < 1e-4 && Math.abs(S.loc.lon - c.lon) < 1e-4);
+  list.innerHTML = conts.map(ct => {
+    const cs = CITIES.filter(c => c.continent === ct);
+    const countries = [...new Set(cs.map(c => c.country))].sort((a, b) => a.localeCompare(b));
+    return `<details class="cont"${selCont?.continent === ct ? ' open' : ''}><summary><span>${ct}</span><span class="n">${cs.length}</span></summary>` +
+      countries.map(co => {
+        const cc = cs.filter(c => c.country === co).sort((a, b) => a.name.localeCompare(b.name));
+        return `<details class="country"${selCont?.country === co && selCont?.continent === ct ? ' open' : ''}><summary><span>${co}</span><span class="n">${cc.length}</span></summary><div class="cities">${cc.map(c => cityButton(c)).join('')}</div></details>`;
+      }).join('') + '</details>';
+  }).join('');
+}
+$('citySearch').oninput = (e) => renderCityList(e.target.value);
+$('cityList').onclick = (e) => {
+  const b = e.target.closest('button[data-city]'); if (!b) return;
+  const c = CITIES[+b.dataset.city];
+  setLocation({ lat: c.lat, lon: c.lon, name: `${c.name}, ${c.country}` });
+  closeLocDialog();
+};
+function parseAngle(str, pos, neg, max) {
+  if (!str || !str.trim()) return NaN;
+  let s = str.trim().toUpperCase().replace(/,/g, '.');
+  let sign = 1;
+  if (s.includes(neg)) sign = -1;
+  s = s.replace(new RegExp(`[${pos}${neg}]`, 'g'), ' ');
+  const nums = s.match(/-?\d+(\.\d+)?/g);
+  if (!nums || nums.length > 3) return NaN;
+  let v = Math.abs(+nums[0]) + (nums[1] ? +nums[1] / 60 : 0) + (nums[2] ? +nums[2] / 3600 : 0);
+  if (+nums[0] < 0 || /^\s*-/.test(s)) sign = -sign;
+  v *= sign;
+  return Math.abs(v) <= max ? v : NaN;
+}
+$('coordSet').onclick = () => {
+  const lat = parseAngle($('latIn').value, 'N', 'S', 90), lon = parseAngle($('lonIn').value, 'E', 'W', 180);
+  if (isNaN(lat)) return $('coordErr').textContent = 'Latitude must be between −90 and 90.';
+  if (isNaN(lon)) return $('coordErr').textContent = 'Longitude must be between −180 and 180.';
+  $('coordErr').textContent = '';
+  const nm = $('nameIn').value.trim();
+  setLocation(nm ? { lat, lon, name: nm } : namedLocation(lat, lon));
+  closeLocDialog();
+};
+$('geoBtn').onclick = () => {
+  if (!navigator.geolocation) return $('coordErr').textContent = 'This browser cannot share its location.';
+  $('coordErr').textContent = 'Asking your device…';
+  navigator.geolocation.getCurrentPosition(
+    (p) => { $('latIn').value = p.coords.latitude.toFixed(4); $('lonIn').value = p.coords.longitude.toFixed(4); $('coordErr').textContent = ''; },
+    (err) => { $('coordErr').textContent = 'Could not get your location: ' + err.message; },
+    { timeout: 15000 });
+};
+$('pickStart').onclick = startPick;
+function startPick() {
+  closeLocDialog();
+  S.picking = true; document.body.classList.add('picking');
+  earthUniforms.uFullDay.value = 1;
+  $('pickBanner').hidden = false; $('pickCoords').textContent = '–';
+}
+function endPick() {
+  S.picking = false; document.body.classList.remove('picking');
+  earthUniforms.uFullDay.value = 0;
+  $('pickBanner').hidden = true;
+}
+$('pickCancel').onclick = endPick;
+
+/* =====================================================================
+   Pass prediction
+   ===================================================================== */
+const MIN_VIS_EL = 10, SUN_DARK = -6;
+function elevationAt(loc, ms) { const p = propagateRaw(ms); return p ? lookFrom(loc, p).el : -90; }
+const idle = () => new Promise(r => setTimeout(r, 0));
+async function findPasses(loc, t0, t1, onProgress) {
+  const step = 30e3, out = [];
+  let prev = elevationAt(loc, t0), start = prev > 0 ? t0 : null, n = 0;
+  const refine = (a, b, rising) => {
+    for (let i = 0; i < 14; i++) { const m = (a + b) / 2; const up = elevationAt(loc, m) > 0; if (up === rising) b = m; else a = m; }
+    return (a + b) / 2;
+  };
+  for (let t = t0 + step; t <= t1; t += step) {
+    const el = elevationAt(loc, t);
+    if (prev <= 0 && el > 0) start = refine(t - step, t, true);
+    if (prev > 0 && el <= 0 && start != null) { out.push(analysePass(loc, start, refine(t - step, t, false))); start = null; }
+    prev = el;
+    if (++n % 1500 === 0) { onProgress?.((t - t0) / (t1 - t0)); await idle(); }
+  }
+  return out;
+}
+function analysePass(loc, start, end) {
+  const pts = [];
+  const dt = Math.max(2e3, (end - start) / 300);
+  for (let t = start; t <= end + 1; t += dt) {
+    const ms = Math.min(t, end), p = propagateRaw(ms); if (!p) continue;
+    const lk = lookFrom(loc, p);
+    const sunU = vnorm(sunEci(ms));
+    const lit = !inShadow(p.eci, sunU);
+    const sunAlt = sunAltAt(loc, ms, p.gmst);
+    const vis = lit && sunAlt <= SUN_DARK && lk.el >= MIN_VIS_EL;
+    pts.push({ ms, az: lk.az, el: Math.max(0, lk.el), lit, sunAlt, vis, mag: vis ? issMagnitude(p, loc) : null });
+  }
+  let peak = pts[0];
+  for (const q of pts) if (q.el > peak.el) peak = q;
+  const pass = { start, end, pts, maxEl: peak.el, peakMs: peak.ms, peakAz: peak.az, vis: null };
+  const vi = pts.map((q, i) => q.vis ? i : -1).filter(i => i >= 0);
+  if (vi.length >= 2) {
+    const a = pts[vi[0]], b = pts[vi[vi.length - 1]];
+    let vpk = a, minMag = Infinity;
+    for (let i = vi[0]; i <= vi[vi.length - 1]; i++) { const q = pts[i]; if (q.vis && q.el > vpk.el) vpk = q; if (q.vis && q.mag < minMag) minMag = q.mag; }
+    const after = pts[vi[vi.length - 1] + 1];
+    pass.vis = {
+      start: a.ms, end: b.ms, startAz: a.az, startEl: a.el, endAz: b.az, endEl: b.el,
+      maxEl: vpk.el, maxMs: vpk.ms, maxAz: vpk.az, minMag,
+      endsInShadow: !!(after && !after.lit && after.el >= MIN_VIS_EL),
+      startsFromShadow: vi[0] > 0 && !pts[vi[0] - 1].lit && pts[vi[0] - 1].el >= MIN_VIS_EL,
+    };
+  } else {
+    pass.why = pts.every(q => q.sunAlt > SUN_DARK) ? 'Your sky is still light' :
+      pass.maxEl < MIN_VIS_EL ? 'Too low in the sky' : 'The ISS is in Earth’s shadow';
+  }
+  return pass;
+}
+async function scheduleNextPass() {
+  if (!S.loc || !S.satrec) return;
+  const loc = S.loc, token = (scheduleNextPass.token = (scheduleNextPass.token || 0) + 1);
+  S.nextPass = undefined;
+  const now = Date.now();
+  const passes = await findPasses(loc, now, now + 10 * 86400e3);
+  if (token !== scheduleNextPass.token) return;
+  S.nextPass = passes.find(p => p.vis && p.vis.end > now) || null;
+  clearTimeout(scheduleNextPass.timer);
+  if (S.nextPass) scheduleNextPass.timer = setTimeout(scheduleNextPass, Math.max(60e3, S.nextPass.vis.end - Date.now() + 5e3));
+}
+
+/* ---------- weather (Open-Meteo, free and keyless) ---------- */
+async function getWeather(loc) {
+  const key = `${loc.lat.toFixed(2)},${loc.lon.toFixed(2)}`;
+  if (S.weather && S.weather.key === key && Date.now() - S.weather.at < 3600e3) return S.weather;
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat.toFixed(3)}&longitude=${loc.lon.toFixed(3)}` +
+    `&hourly=cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,precipitation_probability,visibility&forecast_days=16&timezone=auto&timeformat=unixtime`;
+  const j = JSON.parse(await fetchText(url, 15000));
+  S.weather = { key, at: Date.now(), tz: j.timezone, h: j.hourly };
+  return S.weather;
+}
+function weatherAt(wx, ms) {
+  if (!wx) return null;
+  const T = wx.h.time; const s = ms / 1000;
+  if (s < T[0] - 1800 || s > T[T.length - 1] + 1800) return null;
+  let i = 0; while (i < T.length - 1 && Math.abs(T[i + 1] - s) < Math.abs(T[i] - s)) i++;
+  const g = (k) => wx.h[k]?.[i];
+  if (g('cloud_cover') == null) return null;
+  return { cc: g('cloud_cover'), low: g('cloud_cover_low'), mid: g('cloud_cover_mid'), high: g('cloud_cover_high'), pp: g('precipitation_probability'), vis: g('visibility') };
+}
+function verdict(pass, w) {
+  if (!pass.vis) return { cls: 'unknown', label: 'Not visible', text: pass.why };
+  if (!w) return { cls: 'unknown', label: 'No forecast yet', text: 'Cloud forecasts reach about 16 days ahead.' };
+  let score = w.cc <= 20 ? 3 : w.cc <= 45 ? 2 : w.cc <= 75 ? 1 : 0;
+  if (w.pp != null && w.pp >= 60) score -= 1;
+  if (w.vis != null && w.vis < 2000) score -= 1;
+  if (pass.vis.minMag > -1.5 || pass.vis.maxEl < 20) score -= 1;
+  const sky = w.cc <= 20 ? 'Clear skies' : w.cc <= 45 ? 'Partly cloudy' : w.cc <= 75 ? 'Mostly cloudy' : 'Overcast';
+  const lab = [['bad', 'Unlikely'], ['poor', 'Poor'], ['fair', 'Fair'], ['good', 'Good'], ['excellent', 'Excellent']][clamp(score + 1, 0, 4)];
+  const parts = [`${sky}: ${w.cc}% cloud`];
+  if (w.low != null) parts.push(`low ${w.low}%, mid ${w.mid}%, high ${w.high}%`);
+  if (w.pp != null) parts.push(`rain ${w.pp}%`);
+  return { cls: lab[0], label: lab[1], text: parts.join(' · ') };
+}
+
+/* ---------- passes page ---------- */
+function skyPlot(pass) {
+  const R = 58, c = 66;
+  const xy = (az, el) => { const r = (90 - el) / 90 * R; return [c + r * Math.sin(az * DEG), c - r * Math.cos(az * DEG)]; };
+  const path = (pts) => pts.map((q, i) => `${i ? 'L' : 'M'}${xy(q.az, q.el).map(v => v.toFixed(1)).join(' ')}`).join('');
+  let s = `<svg class="sky" viewBox="0 0 132 132" role="img" aria-label="Path across the sky">`;
+  s += `<circle cx="${c}" cy="${c}" r="${R}" fill="rgba(6,8,15,.7)" stroke="rgba(201,164,92,.45)"/>`;
+  for (const el of [30, 60]) s += `<circle cx="${c}" cy="${c}" r="${(90 - el) / 90 * R}" fill="none" stroke="rgba(201,164,92,.18)"/>`;
+  s += `<path d="M${c} ${c - R}V${c + R}M${c - R} ${c}H${c + R}" stroke="rgba(201,164,92,.14)"/>`;
+  s += `<g font-family="IBM Plex Mono, monospace" font-size="8.5" fill="#9a968a" text-anchor="middle"><text x="${c}" y="${c - R - 0}" dy="-1.5">N</text><text x="${c}" y="${c + R}" dy="8">S</text><text x="${c + R + 4}" y="${c + 3}">E</text><text x="${c - R - 4}" y="${c + 3}">W</text></g>`;
+  s += `<path d="${path(pass.pts)}" fill="none" stroke="rgba(190,200,220,.7)" stroke-width="1.2" stroke-dasharray="2 2.5"/>`;
+  if (pass.vis) {
+    const vp = pass.pts.filter(q => q.ms >= pass.vis.start && q.ms <= pass.vis.end);
+    s += `<path d="${path(vp)}" fill="none" stroke="#f0c878" stroke-width="2.4" stroke-linecap="round"/>`;
+    const [x0, y0] = xy(vp[0].az, vp[0].el);
+    s += `<circle cx="${x0}" cy="${y0}" r="2.6" fill="#06080f" stroke="#f0c878" stroke-width="1.3"/>`;
+    const a = vp[Math.max(0, vp.length - 3)], b = vp[vp.length - 1];
+    const [x1, y1] = xy(a.az, a.el), [x2, y2] = xy(b.az, b.el);
+    const ang = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
+    s += `<path d="M0 -3.5L6 0L0 3.5Z" fill="#f0c878" transform="translate(${x2} ${y2}) rotate(${ang})"/>`;
+    const [xp, yp] = xy(pass.vis.maxAz, pass.vis.maxEl);
+    s += `<circle cx="${xp}" cy="${yp}" r="2" fill="#fff"/>`;
+  }
+  return s + '</svg>';
+}
+function openPasses() {
+  if (!S.loc) return;
+  $('passes').hidden = false; $('passes').scrollTop = 0;
+  renderPasses();
+}
+function closePasses() { $('passes').hidden = true; }
+$('passBtn').onclick = openPasses;
+$('passBack').onclick = closePasses;
+$('passRefresh').onclick = () => { S.passes = null; S.weather = null; renderPasses(); };
+$('passDays').onchange = () => { S.passes = null; renderPasses(); };
+$('passAll').onchange = () => renderPasses(true);
+async function renderPasses(reuse = false) {
+  const loc = S.loc; if (!loc) return;
+  const days = +$('passDays').value;
+  const grid = $('passGrid'), status = $('passStatus');
+  $('passSub').textContent = `From ${shortLocName()} (${fmtLat(loc.lat)}, ${fmtLon(loc.lon)})`;
+  if (!S.satrec) { status.textContent = 'Waiting for orbital data…'; return; }
+  if (!reuse || !S.passes) {
+    grid.innerHTML = '';
+    status.innerHTML = '<span class="spinner"></span>Working out passes…';
+    const token = (renderPasses.token = (renderPasses.token || 0) + 1);
+    const now = Date.now();
+    const wxP = getWeather(loc).catch(e => { console.warn('weather', e); return null; });
+    const passes = await findPasses(loc, now, now + days * 86400e3, (f) => { status.innerHTML = `<span class="spinner"></span>Working out passes… ${Math.round(f * 100)}%`; });
+    const wx = await wxP;
+    if (token !== renderPasses.token || S.loc !== loc) return;
+    S.passes = { list: passes.filter(p => p.end > now), wx, days };
+  }
+  const { list, wx } = S.passes;
+  const tz = wx?.tz || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const fD = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: tz });
+  const fT = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: tz });
+  const fHM = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz });
+  const tzName = new Intl.DateTimeFormat('en-GB', { timeZone: tz, timeZoneName: 'short' }).formatToParts(new Date()).find(p => p.type === 'timeZoneName')?.value || tz;
+  const showAll = $('passAll').checked;
+  const shown = list.filter(p => showAll || p.vis);
+  const nVis = list.filter(p => p.vis).length;
+  status.innerHTML = `${nVis} visible pass${nVis === 1 ? '' : 'es'} in the next ${S.passes.days} days${showAll ? ` (of ${list.length} in all)` : ''}. Times are in ${tz.replace(/_/g, ' ')} (${tzName}).` +
+    (wx ? '' : ' <span style="color:var(--poor)">The weather forecast could not be loaded.</span>');
+  if (!shown.length) { grid.innerHTML = `<p class="muted">No visible passes in this period. The ISS is only visible around dawn and dusk, and there are runs of a week or two with none; try a longer look-ahead or include passes that won't be visible.</p>`; return; }
+  grid.innerHTML = shown.map((p, i) => {
+    const v = p.vis;
+    const w = v ? weatherAt(wx, v.maxMs) : null;
+    const vd = verdict(p, w);
+    const span = v ? [v.start, v.end] : [p.start, p.end];
+    const dur = (span[1] - span[0]) / 1000;
+    const magW = v ? clamp((1 - v.minMag) * 14, 6, 80) : 0;
+    const rows = v ? `
+        <dt>Duration</dt><dd>${fmtDur(dur)}</dd>
+        <dt>Brightest</dt><dd>${v.minMag.toFixed(1).replace('-', '−')}<span class="magbar" style="width:${magW}px"></span></dd>
+        <dt>Highest</dt><dd>${Math.round(v.maxEl)}° ${compass(v.maxAz)} · ${fHM.format(new Date(v.maxMs))}</dd>
+        <dt>Appears</dt><dd>${Math.round(v.startEl)}° ${compass(v.startAz)}${v.startsFromShadow ? ' ◐' : ''}</dd>
+        <dt>Disappears</dt><dd>${Math.round(v.endEl)}° ${compass(v.endAz)}${v.endsInShadow ? ' ◑' : ''}</dd>`
+      : `<dt>Above horizon</dt><dd>${fmtDur(dur)}</dd><dt>Highest</dt><dd>${Math.round(p.maxEl)}° ${compass(p.peakAz)}</dd><dt>Rises</dt><dd>${compass(p.pts[0].az)}</dd><dt>Sets</dt><dd>${compass(p.pts[p.pts.length - 1].az)}</dd>`;
+    const note = v && (v.endsInShadow || v.startsFromShadow) ? `<div class="note" style="grid-column:1/-1;margin-top:4px">${v.startsFromShadow ? '◐ Appears as it leaves Earth’s shadow. ' : ''}${v.endsInShadow ? '◑ Fades out as it enters Earth’s shadow.' : ''}</div>` : '';
+    return `<article class="pass plate ${v ? '' : 'dimmed'}">
+      <div class="when"><span class="d">${fD.format(new Date(span[0]))}</span><span class="t">${fT.format(new Date(span[0]))} – ${fHM.format(new Date(span[1]))}</span></div>
+      <dl class="kv">${rows}</dl>
+      ${skyPlot(p)}
+      ${note}
+      <div class="wx"><span class="verdict v-${vd.cls}">${vd.label}</span><span>${vd.text}</span></div>
+      <div class="actions"><button data-replay="${i}">Watch it on the ${S.view === '2d' ? 'map' : 'globe'}</button></div>
+    </article>`;
+  }).join('');
+  grid.querySelectorAll('[data-replay]').forEach(b => b.onclick = () => {
+    const p = shown[+b.dataset.replay];
+    S.simMs = (p.vis ? p.vis.start : p.start) - 90e3; S.live = false;
+    setWarp(5); setPlaying(true); closePasses();
+    if (S.view === '3d' && S.loc) {
+      // look down on the observer
+      const gmst = sat.gstime(new Date(S.simMs));
+      earthGroup.rotation.y = gmst; earthGroup.updateMatrixWorld(true);
+      const Lw = earthGroup.localToWorld(locLocal3(S.loc, 1));
+      camera3.position.copy(Lw.normalize().multiplyScalar(Math.max(2.2, camera3.position.length() * 0.8)));
+      setFollow(false);
+    }
+    toast(`Replaying the pass at ×20 speed. Press Now to return to the present.`, 4000);
+  });
+}
+
+/* =====================================================================
+   Start-up
+   ===================================================================== */
+window.issTracker = { S, TEX, earthUniforms, propagateRaw, nextShadowChange, findPasses, sunEci, inShadow, camera3, map2 };   // handy for debugging from the console
+goNow();
+setClouds(S.clouds);
+$('orbits').value = S.orbits; $('orbitsVal').textContent = S.orbits;
+$('panel').hidden = !S.panelOpen; $('panelTab').hidden = S.panelOpen;
+setLocation(S.loc ? S.loc : null);
+$('toast').classList.remove('show');
+setView(S.view);
+layout();
+requestAnimationFrame(frame);
+loadTextures();
+loadTle(false).then(() => {
+  // start with the camera looking down on the ISS
+  if (S.satrec) {
+    const p = propagateRaw(S.simMs);
+    if (p) camera3.position.copy(toThree(p.eci, 1 / RE).normalize().multiplyScalar(3.4)).add(new THREE.Vector3(0, 0.6, 0)).setLength(3.4);
+  }
+});
+</script>
+</body>
+</html>

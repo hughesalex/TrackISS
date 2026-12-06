@@ -1,0 +1,23 @@
+# ISS Tracker
+
+A single-page, WebGL International Space Station tracker. Open `index.html` in a modern browser (it needs an internet connection for its data and imagery).
+
+## What it does
+
+- **3D globe** with NASA Blue Marble imagery (8192 × 4096 where the GPU allows), VIIRS city lights on the night side, live cloud cover, an atmosphere and ocean sun-glint.
+- **ISS position and orbit** from the latest TLE (CelesTrak, falling back to tle.ivanstanojevic.me), propagated with SGP4 (satellite.js). Data is cached and refreshed automatically every few hours.
+- **2D map** (equirectangular) with the ground track of 1–10 future orbits, fading with each orbit, plus the previous orbit, ten-minute ticks and the ISS's visibility footprint. Scroll to zoom, drag to pan, double-click to reset.
+- **Side panel** with position, speed, sunlight/shadow, β angle, mean orbital elements and TLE details.
+- **Controls**: Play/Pause, Now, a −20…+20 time-warp slider (each step is a speed from ×1 up to ×86,400, backwards for negative steps; 0 holds time), 3D/2D, Follow, Clouds.
+- **Set location**: type coordinates, use the device's location, choose from ~270 cities grouped by continent and country (with search), or pick a spot on the globe or map (the whole Earth is lit while picking).
+- **Visible passes** page for the next 3/5/10 days: date and time, duration, estimated peak magnitude, highest elevation, a sky plot, and a visibility verdict from the Open-Meteo cloud forecast.
+
+Keyboard: Space play/pause, N now, ←/→ time warp, 2/3 switch view, Esc cancel.
+
+## Data sources
+
+- Orbital elements: [CelesTrak](https://celestrak.org) (NORAD 25544)
+- Imagery: [NASA GIBS](https://earthdata.nasa.gov/gibs) (Blue Marble Next Generation, VIIRS City Lights 2012); preview textures from the three-globe package
+- Clouds: [clouds.matteason.co.uk](https://clouds.matteason.co.uk) (composited from weather satellites every few hours)
+- Weather forecast: [Open-Meteo](https://open-meteo.com)
+- Libraries (from jsDelivr): three.js 0.170, satellite.js 6
