@@ -601,7 +601,7 @@ function nearestCity(lat, lon) {
 const S = {
   satrec: null, tle: null,
   simMs: Date.now(), playing: true, warpIdx: 1, live: true,
-  view: store.get('view', '3d'),
+  view: ['2d', '3d'].includes(new URLSearchParams(location.search).get('view')) ? new URLSearchParams(location.search).get('view') : store.get('view', '3d'),
   orbits: store.get('orbits', 3),
   clouds: store.get('clouds', true),
   follow: false,
@@ -968,13 +968,14 @@ sunSprite.scale.set(9, 9, 1); scene3.add(sunSprite);
 
 // Lines: the ISS orbit (inertial, one revolution ahead) and its ground track (on the rotating Earth)
 const lineMats = [];
-function makeLine(width, opacity = 1) {
-  const m = new LineMaterial({ linewidth: width, vertexColors: true, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, worldUnits: false });
+// Opaque, normally blended fat lines: with additive blending the rounded joins overlap and the lines look dotted.
+function makeLine(width) {
+  const m = new LineMaterial({ linewidth: width, vertexColors: true, depthWrite: false, worldUnits: false });
   lineMats.push(m);
   const l = new Line2(new LineGeometry(), m); l.frustumCulled = false; return l;
 }
 const orbitLine = makeLine(2.2); orbitLine.renderOrder = 4; scene3.add(orbitLine);
-const groundLine = makeLine(1.4, 0.75); groundLine.renderOrder = 3; earthGroup.add(groundLine);
+const groundLine = makeLine(1.5); groundLine.renderOrder = 3; earthGroup.add(groundLine);
 const sightLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
   new THREE.LineDashedMaterial({ color: 0x6cc8de, dashSize: 0.01, gapSize: 0.008, transparent: true, opacity: 0.8 }));
 sightLine.renderOrder = 5; sightLine.visible = false; scene3.add(sightLine);
@@ -1244,18 +1245,18 @@ function update3D(iss, gmst, sunU) {
   const pts = track(t, t + P), pos = [], col = [];
   pts.forEach((p, i) => {
     toThree(p.eci, 1 / RE, tmpV); pos.push(tmpV.x, tmpV.y, tmpV.z);
-    const f = 1 - 0.85 * i / (pts.length - 1);
+    const f = 1 - 0.7 * i / (pts.length - 1);
     col.push(0.94 * f, 0.78 * f, 0.47 * f);
   });
   if (pos.length >= 6) { orbitLine.geometry.dispose(); orbitLine.geometry = new LineGeometry(); orbitLine.geometry.setPositions(pos); orbitLine.geometry.setColors(col); }
-  // ground track on the surface (half an orbit behind, one ahead)
-  const g = track(t - P / 2, t + P), gp = [], gc = [];
+  // ground track on the surface: a few minutes behind and half an orbit ahead, so it reads as one arc under the ISS
+  const g = track(t - P / 12, t + P / 2), gp = [], gc = [];
   for (const p of g) {
     const la = p.lat * DEG, lo = p.lon * DEG, r = 1.0035;
     gp.push(r * Math.cos(la) * Math.cos(lo), r * Math.sin(la), -r * Math.cos(la) * Math.sin(lo));
     const fut = p.ms >= t;
-    const f = fut ? 0.75 * (1 - 0.6 * (p.ms - t) / P) : 0.22;
-    gc.push((fut ? 0.95 : 0.7) * f, (fut ? 0.8 : 0.75) * f, (fut ? 0.5 : 0.85) * f);
+    const f = fut ? 0.8 * (1 - 1.1 * (p.ms - t) / P) : 0.35;
+    gc.push((fut ? 0.95 : 0.75) * f, (fut ? 0.8 : 0.8) * f, (fut ? 0.5 : 0.9) * f);
   }
   if (gp.length >= 6) { groundLine.geometry.dispose(); groundLine.geometry = new LineGeometry(); groundLine.geometry.setPositions(gp); groundLine.geometry.setColors(gc); }
   groundLine.visible = true;

@@ -1,6 +1,14 @@
 # ISS Tracker
 
-A single-page, WebGL International Space Station tracker. Open `index.html` in a modern browser (it needs an internet connection for its data and imagery).
+A single-page, WebGL International Space Station tracker.
+
+**▶ Open it live: [hughesalex.github.io/issTrack](https://hughesalex.github.io/issTrack/index.html)** · [3D view](https://hughesalex.github.io/issTrack/index.html?view=3d) · [2D map](https://hughesalex.github.io/issTrack/index.html?view=2d)
+
+![The ISS tracker's 3D globe with the ISS orbit and the details panel](docs/screenshot-3d.png)
+
+![The 2D map with the next three orbits of the ISS](docs/screenshot-2d.png)
+
+You can also open `index.html` locally in a modern browser; it needs an internet connection for its data and imagery. Add `?view=2d` or `?view=3d` to the address to choose the starting view.
 
 ## What it does
 
