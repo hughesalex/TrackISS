@@ -862,9 +862,9 @@ const earthFrag = /* glsl */`
     if (uFullDay > 0.5) { diffuse = 0.55 + 0.45 * max(dot(N, V), 0.0); dayAmt = 1.0; nightAmt = 0.0; }
 
     // Sunlit ground, a warm tint along the terminator, and faint "earthshine" so the night side stays readable.
-    vec3 col = day * (diffuse * 1.25);
+    vec3 col = day * (pow(diffuse, 0.8) * 1.7);
     col += day * vec3(1.0, 0.45, 0.2) * 0.14 * exp(-mu * mu / 0.0025) * smoothstep(-0.06, 0.0, mu) * (1.0 - uFullDay);
-    col += day * vec3(0.55, 0.65, 1.0) * 0.045 * (1.0 - dayAmt);
+    col += day * vec3(0.55, 0.65, 1.0) * 0.022 * (1.0 - dayAmt);
     // Sun glint on water
     if (is3d && uFullDay < 0.5) {
       vec3 H = normalize(S + V);
