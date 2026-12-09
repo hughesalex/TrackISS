@@ -933,7 +933,7 @@ const earthFrag = /* glsl */`
     float grazing = pow(1.0 - max(dot(N, V), 0.0), 2.0);
     col += day * mix(vec3(0.78, 0.8, 0.88), vec3(1.0, 0.45, 0.2), grazing) * 0.14 * exp(-mu * mu / 0.0025) * smoothstep(-0.06, 0.0, mu) * (1.0 - uFullDay);
     // (Kept tiny: the output gamma lifts small values a lot, so 0.8% here made deserts plainly visible; 0.06% was too dark.)
-    col += day * vec3(0.55, 0.65, 1.0) * 0.0055 * (1.0 - dayAmt);
+    col += day * vec3(0.55, 0.65, 1.0) * 0.008 * (1.0 - dayAmt);
     // Sun glint on water
     if (is3d && uFullDay < 0.5) {
       vec3 H = normalize(S + V);
