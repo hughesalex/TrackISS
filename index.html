@@ -657,7 +657,7 @@ function tleEpochMs(satrec) {
 function useTle(tle) {
   const rec = sat.twoline2satrec(tle.line1, tle.line2);
   if (rec.error) throw new Error('SGP4 could not read the TLE');
-  S.tle = tle; S.satrec = rec; S.epochMs = tleEpochMs(rec);
+  S.tle = tle; S.satrec = rec; S.epochMs = tleEpochMs(rec); requestRender();
   propCache.clear();
   if (S.loc) scheduleNextPass();
   updateDataInfo();
@@ -1015,6 +1015,7 @@ const mapMat = new THREE.ShaderMaterial({
 const mapMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 1, 1, 1), mapMat);
 scene2.add(mapMesh);
 function setTex(key, tex) {
+  requestRender();
   const old = TEX[key];
   TEX[key] = tex;
   if (old && old !== tex) old.dispose();   // free the GPU copy of whatever this replaces (preview, or the previous cloud map)
@@ -1105,6 +1106,7 @@ function occludedByEarth(P, C) {
 const overlay = $('overlay'), octx = overlay.getContext('2d');
 let W = 1, H = 1, DPR = 1;
 function layout() {
+  requestRender();
   W = window.innerWidth; H = window.innerHeight; DPR = Math.min(window.devicePixelRatio, 2);
   renderer.setPixelRatio(DPR); renderer.setSize(W, H, false);
   overlay.width = Math.round(W * DPR); overlay.height = Math.round(H * DPR);
@@ -1307,6 +1309,7 @@ function update3D(iss, gmst, sunU) {
     const dist = camera3.position.length();
     const want = issW.clone().normalize().multiplyScalar(dist);
     camera3.position.lerp(want, 1 - Math.exp(-S.frameDt / 200)).setLength(dist);
+    if (camera3.position.distanceTo(want) > 1e-4 * dist) requestRender();   // still gliding into place
   }
   // labels
   const C = camera3.position;
@@ -1425,12 +1428,31 @@ function updatePanel(iss) {
    Main loop
    ===================================================================== */
 let lastFrame = Date.now(), lastPanel = 0;
+// The scene is drawn only when something has changed, so a paused page uses (almost) no GPU.
+var needsRender = true, lastRender = 0, lastRenderWall = Date.now();   // var: may be set before this line runs
+function requestRender() { needsRender = true; }
 function frame(nowPerf) {
-  const wall = Date.now(), dt = wall - lastFrame; lastFrame = wall; S.frameDt = dt;
+  requestAnimationFrame(frame);
+  const wall = Date.now(), dt = wall - lastFrame; lastFrame = wall;
   if (S.playing) {
     S.simMs += dt * warpFactor();
     if (S.live && S.warpIdx === 1) S.simMs = wall;   // stay locked to the real clock
   }
+  const timeMoving = S.playing && warpFactor() !== 0;
+  if (nowPerf - lastPanel > 250 && (timeMoving || needsRender || nowPerf - lastPanel > 1000)) {
+    lastPanel = nowPerf; updatePanel(S.satrec ? propagateRaw(S.simMs) : null);
+  }
+  let due = needsRender;
+  if (S.view === '3d') {
+    // drag speed shrinks as you zoom in, so the surface moves at about the same rate as the cursor
+    controls.rotateSpeed = clamp(0.5 * (camera3.position.length() - 1) / 2.4, 0.02, 0.6);
+    if (controls.update()) due = true;                  // dragging, zooming or still easing to a stop
+  }
+  // At real-time speeds the ISS moves well under a pixel per frame, so ten redraws a second is plenty.
+  if (timeMoving && nowPerf - lastRender >= (Math.abs(warpFactor()) <= 2 ? 100 : 0)) due = true;
+  if (!due) return;
+  needsRender = false; lastRender = nowPerf;
+  S.frameDt = wall - lastRenderWall; lastRenderWall = wall;
   const d = new Date(S.simMs), gmst = sat.gstime(d);
   const sunU = vnorm(sunEci(S.simMs));
   const sE = rotZ(sunU, -gmst); earthUniforms.uSunE.value.set(sE.x, sE.y, sE.z);
@@ -1438,9 +1460,6 @@ function frame(nowPerf) {
   lastIss = iss;
   if (S.view === '3d') {
     update3D(iss, gmst, sunU);
-    // drag speed shrinks as you zoom in, so the surface moves at about the same rate as the cursor
-    controls.rotateSpeed = clamp(0.5 * (camera3.position.length() - 1) / 2.4, 0.02, 0.6);
-    controls.update();
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, W, H);
     renderer.render(scene3, camera3);
@@ -1454,9 +1473,9 @@ function frame(nowPerf) {
     renderer.setScissorTest(false);
     drawOverlay2D(iss);
   }
-  if (nowPerf - lastPanel > 250) { lastPanel = nowPerf; updatePanel(iss); }
-  requestAnimationFrame(frame);
 }
+// Anything the user does (or a resize) may change the picture, so draw the next frame.
+for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'input', 'change', 'click']) document.addEventListener(ev, requestRender, { passive: true, capture: true });
 
 /* =====================================================================
    Controls
