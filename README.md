@@ -16,7 +16,7 @@ You can also open `index.html` locally in a modern browser; it needs an internet
 - **ISS position and orbit** from the latest TLE (CelesTrak, falling back to tle.ivanstanojevic.me), propagated with SGP4 (satellite.js). Data is cached and refreshed automatically every few hours.
 - **2D map** (equirectangular) with the ground track of 1–10 future orbits, fading with each orbit, plus the previous orbit, ten-minute ticks and the ISS's visibility footprint. Scroll to zoom, drag to pan, double-click to reset.
 - **Side panel** with position, speed, sunlight/shadow, β angle, mean orbital elements and TLE details.
-- **Controls**: Play/Pause, Now, a −20…+20 time-warp slider (each step is a speed from ×1 up to ×86,400, backwards for negative steps; 0 holds time), 3D/2D, Follow, Clouds.
+- **Controls**: Now, Play/Pause, a time-warp slider that snaps to 0 (paused), ×1, ×10, 1 min/s, 10 min/s, 1 h/s and 1 day/s, forwards or backwards (Pause sets it to 0; Play resumes at ×1), 3D/2D, Follow, Clouds.
 - **Set location**: type coordinates, use the device's location, choose from ~270 cities grouped by continent and country (with search), or pick a spot on the globe or map (the whole Earth is lit while picking).
 - **Visible passes** page for the next 3/5/10 days: date and time, duration, estimated peak magnitude, highest elevation, a sky plot, and a visibility verdict from the Open-Meteo cloud forecast.
 

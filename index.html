@@ -281,13 +281,13 @@ input[type=range] { accent-color: var(--accent); }
 
 <div id="rail" class="plate" role="toolbar" aria-label="Controls">
   <div class="grp">
-    <button id="playBtn" class="primary" title="Play or pause (Space)">Pause</button>
     <button id="nowBtn" title="Jump to the current time at real speed (N)">Now</button>
+    <button id="playBtn" class="primary" title="Play at ×1, or pause (Space)">Pause</button>
   </div>
   <div class="grp">
     <label class="lbl" for="warp">Time warp</label>
-    <input type="range" id="warp" min="-20" max="20" step="1" value="1" list="warpTicks">
-    <datalist id="warpTicks"><option value="-20"></option><option value="-10"></option><option value="0"></option><option value="10"></option><option value="20"></option></datalist>
+    <input type="range" id="warp" min="-22" max="22" step="1" value="5" list="warpTicks">
+    <datalist id="warpTicks"><option value="-21"></option><option value="-18"></option><option value="-15"></option><option value="-12"></option><option value="-9"></option><option value="-5"></option><option value="0"></option><option value="5"></option><option value="9"></option><option value="12"></option><option value="15"></option><option value="18"></option><option value="21"></option></datalist>
     <span id="warpVal">×1</span>
   </div>
   <div class="sep"></div>
@@ -622,8 +622,19 @@ const S = {
   picking: false,
   passes: null,
 };
-// Time-warp ladder: slider position (−20…20) → speed multiplier. 0 holds time still.
-const WARP = [0, 1, 2, 5, 10, 20, 30, 60, 120, 180, 300, 600, 900, 1200, 1800, 2700, 3600, 7200, 14400, 43200, 86400];
+// Time-warp ladder: warp step (−6…6) → speed multiplier. Step 0 holds time still, which is the paused state.
+const WARP = [0, 1, 10, 60, 600, 3600, 86400];   // real time, ×10, 1 min/s, 10 min/s, 1 h/s, 1 day/s
+const WARP_MAX = WARP.length - 1;
+// The slider runs −22…22 in bands, one band per step: 0 and ×1 get wide bands (5 positions) so they are easy
+// to land on, the faster steps narrower ones (3). The thumb snaps to the middle of whichever band it is in.
+function warpPosToIdx(p) {
+  const a = Math.abs(p), i = a <= 2 ? 0 : a <= 7 ? 1 : Math.min(WARP_MAX, 2 + Math.floor((a - 8) / 3));
+  return p < 0 ? -i : i;
+}
+function warpIdxToPos(i) {
+  const a = Math.abs(i), p = a === 0 ? 0 : a === 1 ? 5 : 9 + 3 * (a - 2);
+  return i < 0 ? -p : p;
+}
 function warpFactor(i = S.warpIdx) { return Math.sign(i) * WARP[Math.abs(i)]; }
 function warpLabel(i) {
   const f = WARP[Math.abs(i)], sgn = i < 0 ? '−' : '';
@@ -1521,9 +1532,17 @@ for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown',
 /* =====================================================================
    Controls
    ===================================================================== */
-function setPlaying(p) { S.playing = p; if (!p) S.live = false; $('playBtn').textContent = p ? 'Pause' : 'Play'; $('playBtn').classList.toggle('primary', p); }
-function setWarp(i) { S.warpIdx = clamp(i, -20, 20); if (S.warpIdx !== 1) S.live = false; $('warp').value = S.warpIdx; $('warpVal').textContent = warpLabel(S.warpIdx); }
-function goNow() { S.simMs = Date.now(); setWarp(1); setPlaying(true); S.live = true; }
+// Play/Pause and the warp slider are one control: a warp of 0 is "paused", Pause moves the slider to 0,
+// and Play always resumes at ×1 forward (from the current sim time; "Now" jumps back to live).
+function setWarp(i) {
+  S.warpIdx = clamp(i, -WARP_MAX, WARP_MAX);
+  S.playing = S.warpIdx !== 0;
+  if (S.warpIdx !== 1) S.live = false;
+  $('warp').value = warpIdxToPos(S.warpIdx); $('warpVal').textContent = warpLabel(S.warpIdx);
+  $('playBtn').textContent = S.playing ? 'Pause' : 'Play'; $('playBtn').classList.toggle('primary', S.playing);
+}
+function setPlaying(p) { setWarp(p ? 1 : 0); }
+function goNow() { S.simMs = Date.now(); setWarp(1); S.live = true; }
 function setView(v) {
   S.view = v; store.set('view', v);
   $('v3d').classList.toggle('on', v === '3d'); $('v2d').classList.toggle('on', v === '2d');
@@ -1576,7 +1595,12 @@ function setPanel(open) {
 }
 $('playBtn').onclick = () => setPlaying(!S.playing);
 $('nowBtn').onclick = goNow;
-$('warp').oninput = (e) => setWarp(+e.target.value);
+$('warp').oninput = (e) => setWarp(warpPosToIdx(+e.target.value));
+// Arrow keys on the slider move a whole step (the native single-position step would just snap back).
+$('warp').addEventListener('keydown', (e) => {
+  const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+  if (d) { e.preventDefault(); setWarp(S.warpIdx + d); }
+});
 $('v3d').onclick = () => setView('3d');
 $('v2d').onclick = () => setView('2d');
 $('orbits').oninput = (e) => { S.orbits = +e.target.value; $('orbitsVal').textContent = S.orbits; store.set('orbits', S.orbits); };
@@ -2002,7 +2026,7 @@ async function renderPasses(reuse = false) {
   grid.querySelectorAll('[data-replay]').forEach(b => b.onclick = () => {
     const p = shown[+b.dataset.replay];
     S.simMs = (p.vis ? p.vis.start : p.start) - 90e3; S.live = false;
-    setWarp(5); setPlaying(true); closePasses();
+    setWarp(2); closePasses();   // ×10: a pass plays out in well under a minute
     if (S.view === '3d' && S.loc) {
       // look down on the observer
       const gmst = sat.gstime(new Date(S.simMs));
@@ -2021,6 +2045,7 @@ async function renderPasses(reuse = false) {
 window.issTracker = { S, TEX, renderer, screenToLl3, screenToLl, earthUniforms, propagateRaw, nextShadowChange, findPasses, sunEci, inShadow, camera3, map2 };   // handy for debugging from the console
 goNow();
 setClouds(S.clouds);
+setWarp(S.warpIdx); S.live = true;
 $('orbits').value = S.orbits; $('orbitsVal').textContent = S.orbits;
 $('panel').hidden = !S.panelOpen; $('panelTab').hidden = S.panelOpen;
 setLocation(S.loc ? S.loc : null);
