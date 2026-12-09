@@ -1004,6 +1004,20 @@ function writeLine(l, pos, col) {
 const ORBIT_N = 241, GROUND_N = 181;
 const orbitLine = makeFixedLine(2.2, ORBIT_N); orbitLine.renderOrder = 4; scene3.add(orbitLine);
 const groundLine = makeFixedLine(1.5, GROUND_N); groundLine.renderOrder = 3; earthGroup.add(groundLine);
+// limits of visibility around the ISS: on the horizon (dim) and 10° up (bright)
+const FOOT_N = 121;
+const footLine0 = makeFixedLine(1.2, FOOT_N), footLine10 = makeFixedLine(1.8, FOOT_N);
+footLine0.renderOrder = footLine10.renderOrder = 3; earthGroup.add(footLine0, footLine10);
+const footScratch = { p: new Float32Array(FOOT_N * 3), c: new Float32Array(FOOT_N * 3) };
+function writeFootprint(line, iss, minEl, rgb) {
+  const pts = footprint(iss.lat, iss.lon, iss.alt, FOOT_N - 1, minEl), P = footScratch.p, C = footScratch.c, r = 1.0035;
+  pts.forEach((q, i) => {
+    const la = q.lat * DEG, lo = q.lon * DEG;
+    P[i * 3] = r * Math.cos(la) * Math.cos(lo); P[i * 3 + 1] = r * Math.sin(la); P[i * 3 + 2] = -r * Math.cos(la) * Math.sin(lo);
+    C[i * 3] = rgb[0]; C[i * 3 + 1] = rgb[1]; C[i * 3 + 2] = rgb[2];
+  });
+  writeLine(line, P, C);
+}
 const sightLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
   new THREE.LineDashedMaterial({ color: 0x6cc8de, dashSize: 0.01, gapSize: 0.008, transparent: true, opacity: 0.8 }));
 sightLine.renderOrder = 5; sightLine.visible = false; scene3.add(sightLine);
@@ -1175,8 +1189,9 @@ function strokeTrack(ctx, pts) {
   }
   ctx.stroke();
 }
-function footprint(lat, lon, altKm, n = 120) {
-  const lam = Math.acos(RE / (RE + altKm)), out = [];
+// Circle on the ground from which the ISS is at least minEl degrees above the horizon.
+function footprint(lat, lon, altKm, n = 120, minEl = 0) {
+  const e = minEl * DEG, lam = Math.acos(RE * Math.cos(e) / (RE + altKm)) - e, out = [];
   const f1 = lat * DEG, l1 = lon * DEG;
   for (let i = 0; i <= n; i++) {
     const br = i / n * TAU;
@@ -1230,9 +1245,15 @@ function drawOverlay2D(iss) {
       ctx.beginPath(); ctx.arc(x, y, 2.4, 0, TAU); ctx.fill();
       if (map2.zoom > 1.3 || m % 20 === 0) ctx.fillText(`+${m}m`, x + 5, y - 4);
     }
-    // footprint: where the ISS is above the horizon
-    ctx.strokeStyle = 'rgba(255,236,190,0.55)'; ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
-    strokeTrack(ctx, footprint(iss.lat, iss.lon, iss.alt)); ctx.setLineDash([]);
+    // limits of visibility: dashed where the ISS is just on the horizon, solid where it is 10° up (the passes page's threshold)
+    ctx.strokeStyle = 'rgba(150,215,235,0.55)'; ctx.lineWidth = 1; ctx.setLineDash([3, 4]);
+    strokeTrack(ctx, footprint(iss.lat, iss.lon, iss.alt, 120, 0)); ctx.setLineDash([]);
+    const fp10 = footprint(iss.lat, iss.lon, iss.alt, 120, MIN_VIS_EL);
+    ctx.strokeStyle = 'rgba(150,215,235,0.9)'; ctx.lineWidth = 1.5;
+    strokeTrack(ctx, fp10);
+    const top = fp10[0], [tx, ty] = llToScreen(top.lat, top.lon);
+    ctx.font = '9.5px "IBM Plex Mono", monospace'; ctx.fillStyle = 'rgba(150,215,235,0.9)'; ctx.textAlign = 'center';
+    ctx.fillText('visible above 10°', tx, ty - 4); ctx.textAlign = 'left';
   }
   // subsolar point
   {
@@ -1307,6 +1328,8 @@ function update3D(iss, gmst, sunU) {
   }
   writeLine(groundLine, gp, gc);
   groundLine.visible = true;
+  writeFootprint(footLine0, iss, 0, [0.30, 0.45, 0.52]);
+  writeFootprint(footLine10, iss, MIN_VIS_EL, [0.59, 0.84, 0.92]);
 
   const issW = toThree(iss.eci, 1 / RE, new THREE.Vector3());
   // follow: keep the camera above the ISS
