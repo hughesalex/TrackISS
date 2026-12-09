@@ -759,7 +759,8 @@ camera3.position.set(0, 0.8, 4.2);
 const controls = new OrbitControls(camera3, canvas);
 controls.enableDamping = true; controls.dampingFactor = 0.08;
 controls.minDistance = 1.25; controls.maxDistance = 30; controls.enablePan = false;
-controls.rotateSpeed = 0.5; controls.zoomSpeed = 0.8;
+controls.zoomSpeed = 0.8;
+controls.enableRotate = false;   // rotation is done by grabbing the globe (see the pointer handlers), so the spot under the cursor stays under it
 
 const scene2 = new THREE.Scene();
 const camera2 = new THREE.OrthographicCamera(-1, 1, 0.5, -0.5, -10, 10);
@@ -1136,13 +1137,17 @@ function screenToLl(x, y) {
   if (Math.abs(X) > 1 || Math.abs(Y) > 0.5) return null;
   return { lat: Y * 180, lon: X * 180 };
 }
-function screenToLl3(x, y) {
+function rayHitWorld(x, y) {   // where the ray through screen point (x, y) meets the globe, in world space
   const ndc = new THREE.Vector2(x / W * 2 - 1, -(y / H) * 2 + 1);
   const rc = new THREE.Raycaster(); rc.setFromCamera(ndc, camera3);
   const o = rc.ray.origin, d = rc.ray.direction;
   const b = o.dot(d), c = o.dot(o) - 1, disc = b * b - c;
   if (disc < 0) return null;
-  const P = o.clone().addScaledVector(d, -b - Math.sqrt(disc));
+  return o.clone().addScaledVector(d, -b - Math.sqrt(disc));
+}
+function screenToLl3(x, y) {
+  const P = rayHitWorld(x, y);
+  if (!P) return null;
   const L = earthGroup.worldToLocal(P);           // three local (x, y, z) = ECEF (x, z, −y)
   return { lat: Math.asin(clamp(L.y, -1, 1)) / DEG, lon: Math.atan2(-L.z, L.x) / DEG };
 }
@@ -1445,7 +1450,6 @@ function frame(nowPerf) {
   let due = needsRender;
   if (S.view === '3d') {
     // drag speed shrinks as you zoom in, so the surface moves at about the same rate as the cursor
-    controls.rotateSpeed = clamp(0.5 * (camera3.position.length() - 1) / 2.4, 0.02, 0.6);
     if (controls.update()) due = true;                  // dragging, zooming or still easing to a stop
   }
   // At real-time speeds the ISS moves well under a pixel per frame, so ten redraws a second is plenty.
@@ -1495,7 +1499,7 @@ function setView(v) {
 }
 function setFollow(f) {
   S.follow = f; $('followBtn').classList.toggle('on', f);
-  controls.enableRotate = !f;
+  if (f) grab = null;
   if (!f) controls.update();
 }
 function setClouds(c) {
@@ -1541,11 +1545,42 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* ---------- pointer handling: 2D pan/zoom and location picking ---------- */
-let ptr = null;
+let ptr = null, grab = null;
+const activePointers = new Set();
+const sph = new THREE.Spherical();
+// 3D: grab the point under the cursor and turn the camera so that point stays under the cursor as it moves.
+function dragGlobe(x, y) {
+  if (!grab) return;
+  sph.setFromVector3(camera3.position);
+  let hit = rayHitWorld(x, y);
+  if (hit && grab.p) {
+    // a few refinement steps: turn by the difference in longitude/latitude between the grabbed point and the point now under the cursor
+    const a = new THREE.Spherical().setFromVector3(grab.p);
+    for (let it = 0; it < 6 && hit && hit.distanceTo(grab.p) > 1e-5; it++) {
+      const b = new THREE.Spherical().setFromVector3(hit);
+      let dT = a.theta - b.theta; if (dT > Math.PI) dT -= TAU; if (dT < -Math.PI) dT += TAU;
+      sph.theta += dT; sph.phi = clamp(sph.phi + a.phi - b.phi, 0.02, Math.PI - 0.02);
+      camera3.position.setFromSpherical(sph); camera3.lookAt(0, 0, 0); camera3.updateMatrixWorld();
+      hit = rayHitWorld(x, y);
+    }
+  } else {
+    // off the edge of the globe: turn at the rate the globe's edge would move
+    const per = (camera3.fov * DEG / H) * 1.2;
+    sph.theta -= (x - grab.x) * per; sph.phi -= (y - grab.y) * per;
+  }
+  sph.phi = clamp(sph.phi, 0.02, Math.PI - 0.02);
+  camera3.position.setFromSpherical(sph); camera3.lookAt(0, 0, 0);
+  grab.x = x; grab.y = y;
+  if (!grab.p && hit) grab.p = hit;    // came back onto the globe: grab what is under the cursor now
+  requestRender();
+}
 canvas.addEventListener('pointerdown', (e) => {
+  activePointers.add(e.pointerId);
   ptr = { x: e.clientX, y: e.clientY, cx: map2.cx, cy: map2.cy, t: performance.now(), moved: false };
-  if (S.view === '2d') canvas.setPointerCapture(e.pointerId);
+  canvas.setPointerCapture(e.pointerId);
+  grab = (S.view === '3d' && !S.follow && activePointers.size === 1) ? { x: e.clientX, y: e.clientY, p: rayHitWorld(e.clientX, e.clientY) } : null;
 });
+canvas.addEventListener('pointercancel', (e) => { activePointers.delete(e.pointerId); grab = null; ptr = null; });
 canvas.addEventListener('pointermove', (e) => {
   if (S.picking) {
     const ll = S.view === '3d' ? screenToLl3(e.clientX, e.clientY) : screenToLl(e.clientX, e.clientY);
@@ -1557,13 +1592,16 @@ canvas.addEventListener('pointermove', (e) => {
   if (S.view === '2d' && ptr.moved && !S.follow) {
     const k = mapK(); map2.cx = ptr.cx - dx / k; map2.cy = ptr.cy + dy / k; clampMap();
   }
+  if (S.view === '3d' && grab && activePointers.size === 1) dragGlobe(e.clientX, e.clientY);
+  else grab = null;   // a second finger means pinch-zoom, which OrbitControls handles
 });
 canvas.addEventListener('pointerup', (e) => {
   if (ptr && !ptr.moved && S.picking) {
     const ll = S.view === '3d' ? screenToLl3(e.clientX, e.clientY) : screenToLl(e.clientX, e.clientY);
     if (ll) { setLocation(namedLocation(ll.lat, ll.lon)); endPick(); }
   }
-  ptr = null;
+  activePointers.delete(e.pointerId);
+  ptr = null; grab = null;
 });
 canvas.addEventListener('wheel', (e) => {
   if (S.view !== '2d') return;
@@ -1910,7 +1948,7 @@ async function renderPasses(reuse = false) {
 /* =====================================================================
    Start-up
    ===================================================================== */
-window.issTracker = { S, TEX, renderer, earthUniforms, propagateRaw, nextShadowChange, findPasses, sunEci, inShadow, camera3, map2 };   // handy for debugging from the console
+window.issTracker = { S, TEX, renderer, screenToLl3, screenToLl, earthUniforms, propagateRaw, nextShadowChange, findPasses, sunEci, inShadow, camera3, map2 };   // handy for debugging from the console
 goNow();
 setClouds(S.clouds);
 $('orbits').value = S.orbits; $('orbitsVal').textContent = S.orbits;
