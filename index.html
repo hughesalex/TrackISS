@@ -114,6 +114,10 @@ input[type=range] { accent-color: var(--accent); }
 .mark .pip { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; margin-left: -4px; }
 .mark.iss { color: #fff; gap: 4px; }
 .mark.iss svg { width: 30px; height: 30px; margin-left: -15px; flex: none; filter: drop-shadow(0 0 4px rgba(255, 230, 170, .8)); }
+.mark.iss svg.dark { display: none; filter: drop-shadow(0 0 2px rgba(108, 200, 222, .5)); }
+.mark.iss.shadow svg.lit { display: none; }
+.mark.iss.shadow svg.dark { display: block; }
+.mark.iss.shadow span { color: var(--loc); opacity: .85; }
 .mark.loc { color: var(--loc); }
 .mark.loc .pip { width: 7px; height: 7px; border-radius: 0; transform: rotate(45deg); margin-left: -3.5px; box-shadow: 0 0 6px var(--loc); }
 .mark.sub { color: var(--muted); font-size: 10px; }
@@ -1049,10 +1053,16 @@ const ISS_SVG = `<svg viewBox="-16 -16 32 32" aria-hidden="true">
   <rect x="-1.8" y="-6" width="3.6" height="12" rx="1" fill="#f2efe6"/>
   <rect x="-4" y="-3" width="8" height="2" fill="#d8d3c8"/>
 </svg>`;
-const issMark = document.createElement('div'); issMark.className = 'mark iss'; issMark.innerHTML = ISS_SVG + '<span>ISS</span>';
+// The same icon in Earth's shadow: unlit, dark grey-blue, with a faint cool outline so it can still be found.
+const ISS_SVG_DARK = ISS_SVG.replace(/#9cc0ff/g, '#56647e').replace(/#2f5fa0/g, '#161c2a').replace(/#e9c98a/g, '#4e5260')
+  .replace(/#f2efe6/g, '#5a5e6a').replace(/#d8d3c8/g, '#474b57');
+const issMark = document.createElement('div'); issMark.className = 'mark iss';
+issMark.innerHTML = ISS_SVG.replace('<svg ', '<svg class="lit" ') + ISS_SVG_DARK.replace('<svg ', '<svg class="dark" ') + '<span>ISS</span>';
 const locMark = document.createElement('div'); locMark.className = 'mark loc'; locMark.innerHTML = '<span class="pip"></span><span class="t"></span>';
 $('labels').append(issMark, locMark);
-const issIconImg = new Image(); issIconImg.src = 'data:image/svg+xml;utf8,' + encodeURIComponent(ISS_SVG.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" '));
+const svgImage = (svg) => { const im = new Image(); im.src = 'data:image/svg+xml;utf8,' + encodeURIComponent(svg.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" ')); return im; };
+const issIconImg = svgImage(ISS_SVG), issIconDarkImg = svgImage(ISS_SVG_DARK);
+function issSunlit(iss) { return !inShadow(iss.eci, vnorm(sunEci(iss.ms))); }
 function placeMark(el, x, y, show) {
   if (!show) { el.style.display = 'none'; return; }
   el.style.display = ''; el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
@@ -1214,12 +1224,13 @@ function drawOverlay2D(iss) {
     let ang = 0;
     if (ahead) { let dl = ahead.lon - iss.lon; if (dl > 180) dl -= 360; if (dl < -180) dl += 360; ang = Math.atan2(-(ahead.lat - iss.lat), dl); }
     ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
-    ctx.shadowColor = 'rgba(255,230,170,0.9)'; ctx.shadowBlur = 10;
-    if (issIconImg.complete) ctx.drawImage(issIconImg, -17, -17, 34, 34);
+    const lit = issSunlit(iss), img = lit ? issIconImg : issIconDarkImg;
+    ctx.shadowColor = lit ? 'rgba(255,230,170,0.9)' : 'rgba(108,200,222,0.5)'; ctx.shadowBlur = lit ? 10 : 4;
+    if (img.complete) ctx.drawImage(img, -17, -17, 34, 34);
     ctx.restore();
-    ctx.font = '500 11px "IBM Plex Mono", monospace'; ctx.fillStyle = '#fff';
+    ctx.font = '500 11px "IBM Plex Mono", monospace'; ctx.fillStyle = lit ? '#fff' : 'rgba(108,200,222,0.85)';
     ctx.shadowColor = '#06080f'; ctx.shadowBlur = 4;
-    ctx.fillText('ISS', x + 18, y - 10); ctx.shadowBlur = 0;
+    ctx.fillText(lit ? 'ISS' : 'ISS · in shadow', x + 18, y - 10); ctx.shadowBlur = 0;
   }
   ctx.restore();
 }
@@ -1272,7 +1283,9 @@ function update3D(iss, gmst, sunU) {
   const C = camera3.position;
   const sp = issW.clone().project(camera3);
   placeMark(issMark, (sp.x + 1) / 2 * W, (1 - sp.y) / 2 * H, sp.z < 1 && !occludedByEarth(issW, C));
-  issMark.querySelector('span').textContent = 'ISS';
+  const lit = issSunlit(iss);
+  issMark.classList.toggle('shadow', !lit);
+  setText1(issMark.querySelector('span'), lit ? 'ISS' : 'ISS · in shadow');
   if (S.loc) {
     const Lw = earthGroup.localToWorld(locLocal3(S.loc, 1.002));
     const lp = Lw.clone().project(camera3);
@@ -1291,6 +1304,7 @@ function update3D(iss, gmst, sunU) {
 const fmtLocalClock = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short' });
 const fmtUtcClock = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC' });
 const fmtShort = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+function setText1(el, s) { if (el.textContent !== s) el.textContent = s; }
 function setText(id, s) { const e = $(id); if (e.textContent !== s) e.textContent = s; }
 function updateDataInfo() {
   if (!S.tle) return;
