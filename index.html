@@ -928,10 +928,10 @@ const earthFrag = /* glsl */`
     // Sunlit ground, a warm tint along the terminator, and faint "earthshine" so the night side stays readable.
     // Sunlit side: lift the imagery's tones (a gamma lift brightens without adding saturation) and boost it a little.
     vec3 col = pow(day, vec3(0.75)) * (pow(diffuse, 0.75) * 1.95);
-    // Sunset warmth only where we look at the ground at a grazing angle (near the limb); seen from above, the real
-    // terminator fades to dark fairly neutrally.
+    // Twilight glow that softens the terminator. Seen from above, the real one fades to dark fairly neutrally,
+    // so it is a cool neutral there, turning to sunset warmth only at grazing angles near the limb.
     float grazing = pow(1.0 - max(dot(N, V), 0.0), 2.0);
-    col += day * vec3(1.0, 0.45, 0.2) * 0.14 * grazing * exp(-mu * mu / 0.0025) * smoothstep(-0.06, 0.0, mu) * (1.0 - uFullDay);
+    col += day * mix(vec3(0.78, 0.8, 0.88), vec3(1.0, 0.45, 0.2), grazing) * 0.14 * exp(-mu * mu / 0.0025) * smoothstep(-0.06, 0.0, mu) * (1.0 - uFullDay);
     // (Kept tiny: the output gamma lifts small values a lot, so 0.8% here made deserts plainly visible; 0.06% was too dark.)
     col += day * vec3(0.55, 0.65, 1.0) * 0.0055 * (1.0 - dayAmt);
     // Sun glint on water
@@ -966,10 +966,10 @@ const cloudFrag = /* glsl */`
     float c = smoothstep(0.18, 0.95, texture2D(tClouds, vUv).r) * uClouds;
     float diffuse = max(mu, 0.0), dayAmt = smoothstep(-0.06, 0.12, mu);
     if (uFullDay > 0.5) { diffuse = 0.55 + 0.45 * max(dot(N, V), 0.0); dayAmt = 1.0; }
-    // Clouds at the terminator turn grey-blue, as in the ISS's own video; a warm sunset tint only at grazing angles near the limb.
+    // Twilight on the clouds: a soft grey-blue fade, as in the ISS's own video; warm only at grazing angles near the limb.
     float grazing = pow(1.0 - max(dot(N, V), 0.0), 2.0);
     vec3 col = vec3(1.0) * (diffuse * 1.15)
-             + mix(vec3(0.45, 0.5, 0.62) * 0.06, vec3(1.0, 0.5, 0.25) * 0.22, grazing) * exp(-mu * mu / 0.005) * (1.0 - uFullDay)
+             + mix(vec3(0.72, 0.75, 0.85), vec3(1.0, 0.5, 0.25), grazing) * 0.22 * exp(-mu * mu / 0.005) * (1.0 - uFullDay)
              + vec3(0.5, 0.6, 0.9) * 0.012 * (1.0 - dayAmt);
     float a = c * (0.25 + 0.7 * max(dayAmt, uFullDay)) * 0.92;
     gl_FragColor = vec4(toSrgb(col), a);
