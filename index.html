@@ -862,7 +862,10 @@ const earthFrag = /* glsl */`
     float mu = dot(N, S);
     vec3 day = toLin(texture2D(tDay, vUv).rgb);
     float lightsRaw = texture2D(tNight, vUv).r;
-    vec3 lights = vec3(1.0, 0.74, 0.45) * pow(lightsRaw, 1.5) * 2.0;
+    // The night imagery has a faint blue-grey land surface under the lights (red channel ~0.02-0.07); cut that floor
+    // to black so only the lights themselves glow, then rescale so towns and cities stay as bright as before.
+    float lightsLvl = max(lightsRaw - 0.075, 0.0) / 0.925;
+    vec3 lights = vec3(1.0, 0.74, 0.45) * pow(lightsLvl, 1.35) * 2.4;
     float water = texture2D(tWater, vUv).r;
     float cloud = texture2D(tClouds, vUv).r * uClouds;
     cloud = smoothstep(0.18, 0.95, cloud);
@@ -873,9 +876,11 @@ const earthFrag = /* glsl */`
     if (uFullDay > 0.5) { diffuse = 0.55 + 0.45 * max(dot(N, V), 0.0); dayAmt = 1.0; nightAmt = 0.0; }
 
     // Sunlit ground, a warm tint along the terminator, and faint "earthshine" so the night side stays readable.
-    vec3 col = day * (pow(diffuse, 0.8) * 1.7);
+    // Sunlit side: lift the imagery's tones (a gamma lift brightens without adding saturation) and boost it a little.
+    vec3 col = pow(day, vec3(0.75)) * (pow(diffuse, 0.75) * 1.95);
     col += day * vec3(1.0, 0.45, 0.2) * 0.14 * exp(-mu * mu / 0.0025) * smoothstep(-0.06, 0.0, mu) * (1.0 - uFullDay);
-    col += day * vec3(0.55, 0.65, 1.0) * 0.022 * (1.0 - dayAmt);
+    // (Kept tiny: the output gamma lifts small values a lot, so 0.8% here made deserts plainly visible; 0.06% was too dark.)
+    col += day * vec3(0.55, 0.65, 1.0) * 0.0055 * (1.0 - dayAmt);
     // Sun glint on water
     if (is3d && uFullDay < 0.5) {
       vec3 H = normalize(S + V);
@@ -886,7 +891,7 @@ const earthFrag = /* glsl */`
     col += lights * nightAmt * (1.0 - cloud * 0.8);
     // On the flat map the clouds are drawn here rather than on a separate shell
     if (uCloudInline > 0.5) {
-      vec3 cl = vec3(0.95) * (diffuse * 1.1 + 0.03 * (1.0 - dayAmt));
+      vec3 cl = vec3(0.95) * (diffuse * 1.1 + 0.012 * (1.0 - dayAmt));
       col = mix(col, cl, cloud * 0.6);
     }
     // Atmospheric haze toward the limb on the 3D globe
@@ -909,7 +914,7 @@ const cloudFrag = /* glsl */`
     float diffuse = max(mu, 0.0), dayAmt = smoothstep(-0.06, 0.12, mu);
     if (uFullDay > 0.5) { diffuse = 0.55 + 0.45 * max(dot(N, V), 0.0); dayAmt = 1.0; }
     vec3 col = vec3(1.0) * (diffuse * 1.15) + vec3(1.0, 0.5, 0.25) * 0.22 * exp(-mu * mu / 0.005) * (1.0 - uFullDay)
-             + vec3(0.5, 0.6, 0.9) * 0.03 * (1.0 - dayAmt);
+             + vec3(0.5, 0.6, 0.9) * 0.012 * (1.0 - dayAmt);
     float a = c * (0.25 + 0.7 * max(dayAmt, uFullDay)) * 0.92;
     gl_FragColor = vec4(toSrgb(col), a);
   }`;
