@@ -114,6 +114,20 @@ input[type=range] { accent-color: var(--accent); }
 #playBtn { min-width: 70px; }
 .sep { width: 1px; align-self: stretch; background: var(--line); }
 
+/* ---------- live video window ---------- */
+#video { position: fixed; left: 14px; bottom: 96px; width: 420px; max-width: calc(100vw - 28px); z-index: 7; padding: 8px 10px 10px; box-sizing: border-box; }
+#video.big { width: min(880px, calc(100vw - 28px)); }
+#video header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+#video header .t { flex: 1; white-space: nowrap; font: 500 11px var(--font-body); letter-spacing: .14em; text-transform: uppercase; color: var(--accent-hi); }
+#video header .t b { color: #e5484d; font-weight: 400; }
+#video .seg button { padding: 4px 10px; font-size: 12px; }
+#video .frame { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 4px; overflow: hidden; }
+#video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+#video .nofile { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 16px 20px; font-size: 13px; line-height: 1.5; color: var(--fg); }
+#video .nofile a { color: var(--accent-hi); }
+#video .note { margin-top: 6px; }
+#video .note a { color: var(--accent-hi); }
+
 /* ---------- labels on the scene ---------- */
 .mark { position: absolute; left: 0; top: 0; white-space: nowrap; will-change: transform; height: 0;
   font: 11px var(--font-data); letter-spacing: .03em; color: var(--accent-hi); text-shadow: 0 0 4px var(--sky), 0 0 2px var(--sky);
@@ -201,6 +215,8 @@ input[type=range] { accent-color: var(--accent); }
   #panel { top: auto; bottom: var(--rail-clear, 150px); max-height: min(40vh, calc(100vh - var(--rail-clear, 150px) - 8px)); right: 8px; left: 8px; width: auto; }
   #title { left: 8px; top: 8px; }
   #rail { bottom: 8px; gap: 8px; }
+  #video { left: 8px; right: 8px; width: auto; max-width: none; bottom: var(--rail-clear, 150px); }
+  #video.big { width: auto; }
   #dataStatus { display: none; }
 }
 </style>
@@ -300,12 +316,27 @@ input[type=range] { accent-color: var(--accent); }
     </span>
     <button id="followBtn" title="Keep the camera over the ISS">Follow</button>
     <button id="cloudBtn" class="on" title="Show or hide the live cloud cover (C)">Clouds: on</button>
+    <button id="videoBtn" title="Live video from the ISS (V)">Video</button>
   </div>
   <div class="sep"></div>
   <div class="grp">
     <button id="locBtn">Set location</button>
     <button id="passBtn" disabled title="Set a location first">Visible passes</button>
   </div>
+</div>
+
+<div id="video" class="plate" hidden role="dialog" aria-label="Live video from the ISS">
+  <header>
+    <span class="t"><b>●</b> Live from the ISS</span>
+    <div class="seg"><button data-cam="earth" class="on">Earth view</button><button data-cam="station">Station cam</button></div>
+    <button class="iconbtn ghost" id="videoBig" title="Make the video bigger" aria-label="Enlarge video">⤢</button>
+    <button class="iconbtn ghost" id="videoClose" title="Close the video (V)" aria-label="Close video">✕</button>
+  </header>
+  <div class="frame"><div class="nofile" id="videoNoFile" hidden>
+    <div>YouTube won't play live video in a page opened straight from a file on your computer.</div>
+    <div>Open <a href="https://hughesalex.github.io/TrackISS/index.html" target="_blank" rel="noopener">the live Track ISS site</a> to watch it here, or <a id="videoLink2" href="#" target="_blank" rel="noopener">watch this stream on YouTube</a>.</div>
+  </div><iframe id="videoFrame" title="Live video from the ISS" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+  <p class="note">A plain blue screen means the ISS is out of touch with the ground for a while. If a stream won't play, <a id="videoLink" href="#" target="_blank" rel="noopener">watch it on YouTube</a>.</p>
 </div>
 
 <div id="pickBanner" class="plate" hidden>
@@ -1580,6 +1611,36 @@ function setFollow(f) {
   if (f) grab = null;
   if (!f) controls.update();
 }
+/* Live video: NASA's two ISS streams on YouTube. NASA restarts the streams every so often and each restart gets a
+   new video ID. When one stops playing, update the IDs here from the "Live Video from the International Space
+   Station" playlist (NASA_ISS_PLAYLIST) — the streams marked LIVE there. */
+const ISS_STREAMS = {
+  earth:   { id: '1NnJYU17ulc', name: 'Live High-Definition Views from the ISS' },   // Earth-facing HD cameras
+  station: { id: 'zY-ep8L9KGQ', name: 'Live Video from the ISS' },                   // inside the station / mission audio
+};
+const NASA_ISS_PLAYLIST = 'https://www.youtube.com/playlist?list=PL2aBZuCeDwlQMf6xMgQAUAY_nbHAgW5jz';
+function setVideo(open, cam = S.videoCam || 'earth') {
+  S.videoOpen = open; S.videoCam = cam;
+  $('video').hidden = !open; $('videoBtn').classList.toggle('on', open);
+  document.querySelectorAll('#video [data-cam]').forEach(b => b.classList.toggle('on', b.dataset.cam === cam));
+  const st = ISS_STREAMS[cam];
+  $('videoLink').href = st.id ? `https://www.youtube.com/watch?v=${st.id}` : NASA_ISS_PLAYLIST;
+  // YouTube refuses to embed into a page opened as a local file (error 153), so say so plainly instead.
+  const fromFile = location.protocol === 'file:';
+  $('videoNoFile').hidden = !fromFile; $('videoFrame').hidden = fromFile; $('videoLink2').href = $('videoLink').href;
+  // Only load the player while the window is open, so a closed window costs nothing.
+  const src = open && !fromFile ? `https://www.youtube-nocookie.com/embed/${st.id}?autoplay=1&mute=1&playsinline=1&rel=0` : 'about:blank';
+  if ($('videoFrame').src !== src) $('videoFrame').src = src;
+  $('videoFrame').title = st.name;
+}
+$('videoBtn').onclick = () => setVideo(!S.videoOpen);
+$('videoClose').onclick = () => setVideo(false);
+$('videoBig').onclick = () => {
+  const big = $('video').classList.toggle('big');
+  $('videoBig').title = big ? 'Make the video smaller' : 'Make the video bigger';
+  $('videoBig').setAttribute('aria-label', big ? 'Shrink video' : 'Enlarge video');
+};
+document.querySelectorAll('#video [data-cam]').forEach(b => b.onclick = () => setVideo(true, b.dataset.cam));
 function setClouds(c) {
   S.clouds = c; store.set('clouds', c);
   $('cloudBtn').classList.toggle('on', c); $('cloudBtn').textContent = c ? 'Clouds: on' : 'Clouds: off';
@@ -1625,6 +1686,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'ArrowRight') setWarp(S.warpIdx + 1);
   else if (e.key === 'ArrowLeft') setWarp(S.warpIdx - 1);
   else if (e.key === 'c' || e.key === 'C') setClouds(!S.clouds);
+  else if (e.key === 'v' || e.key === 'V') setVideo(!S.videoOpen);
   else if (e.key === '2') setView('2d');
   else if (e.key === '3') setView('3d');
 });
