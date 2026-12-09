@@ -745,6 +745,12 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.LinearSRGBColorSpace;   // shaders below do their own gamma
 renderer.setClearColor(0x06080f, 1);
 const MAX_TEX = renderer.capabilities.maxTextureSize;
+// If the browser drops the graphics context (GPU reset, low memory), say so and reload rather than leave a blank page.
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  toast('The browser reset the 3D graphics. Reloading…', 10000);
+  setTimeout(() => location.reload(), 2500);
+});
 const ANISO = renderer.capabilities.getMaxAnisotropy();
 
 const scene3 = new THREE.Scene();
@@ -978,8 +984,25 @@ function makeLine(width) {
   lineMats.push(m);
   const l = new Line2(new LineGeometry(), m); l.frustumCulled = false; return l;
 }
-const orbitLine = makeLine(2.2); orbitLine.renderOrder = 4; scene3.add(orbitLine);
-const groundLine = makeLine(1.5); groundLine.renderOrder = 3; earthGroup.add(groundLine);
+// Lines keep a fixed number of points and are rewritten in place each frame, so no GPU buffers are created or freed per frame.
+function makeFixedLine(width, n) {
+  const l = makeLine(width);
+  l.geometry.setPositions(new Float32Array(n * 3)); l.geometry.setColors(new Float32Array(n * 3));
+  l.userData.n = n; return l;
+}
+function writeLine(l, pos, col) {
+  const n = l.userData.n, P = l.geometry.attributes.instanceStart.data, C = l.geometry.attributes.instanceColorStart.data;
+  for (let i = 0; i < n - 1; i++) {
+    for (let k = 0; k < 3; k++) {
+      P.array[i * 6 + k] = pos[i * 3 + k]; P.array[i * 6 + 3 + k] = pos[(i + 1) * 3 + k];
+      C.array[i * 6 + k] = col[i * 3 + k]; C.array[i * 6 + 3 + k] = col[(i + 1) * 3 + k];
+    }
+  }
+  P.needsUpdate = true; C.needsUpdate = true;
+}
+const ORBIT_N = 241, GROUND_N = 181;
+const orbitLine = makeFixedLine(2.2, ORBIT_N); orbitLine.renderOrder = 4; scene3.add(orbitLine);
+const groundLine = makeFixedLine(1.5, GROUND_N); groundLine.renderOrder = 3; earthGroup.add(groundLine);
 const sightLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
   new THREE.LineDashedMaterial({ color: 0x6cc8de, dashSize: 0.01, gapSize: 0.008, transparent: true, opacity: 0.8 }));
 sightLine.renderOrder = 5; sightLine.visible = false; scene3.add(sightLine);
@@ -992,7 +1015,9 @@ const mapMat = new THREE.ShaderMaterial({
 const mapMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 1, 1, 1), mapMat);
 scene2.add(mapMesh);
 function setTex(key, tex) {
+  const old = TEX[key];
   TEX[key] = tex;
+  if (old && old !== tex) old.dispose();   // free the GPU copy of whatever this replaces (preview, or the previous cloud map)
   const u = { day: 'tDay', night: 'tNight', clouds: 'tClouds', water: 'tWater' }[key];
   earthUniforms[u].value = tex; mapMat.uniforms[u].value = tex;
 }
@@ -1026,7 +1051,7 @@ async function loadTextures() {
     .then(cv => { TEX.nightHi = true; setTex('night', redTextureFrom(cv, W, W / 2)); })
     .catch(e => console.warn('Night imagery', e));
   // 3. Live cloud cover, composited from weather satellites every few hours (clouds.matteason.co.uk).
-  const CW = MAX_TEX >= 8192 ? 8192 : 4096;
+  const CW = 4096;   // clouds are soft anyway; 4096 saves ~70 MB of GPU memory over 8192
   loadState.parts.clouds = { total: 1, got: 0 };
   const cloudUrl = () => `https://clouds.matteason.co.uk/images/${CW}x${CW / 2}/clouds.jpg?t=${Math.floor(Date.now() / 3600e3)}`;
   setInterval(() => loadImg(cloudUrl()).then(im => setTex('clouds', redTextureFrom(im, CW, CW / 2))).catch(() => {}), 3 * 3600e3);
@@ -1241,6 +1266,7 @@ function shortLocName() { return S.loc ? (S.loc.name || `${fmtLat(S.loc.lat)}, $
    ===================================================================== */
 const tmpV = new THREE.Vector3();
 let lastIss = null;
+const lineScratch = { op: new Float32Array(ORBIT_N * 3), oc: new Float32Array(ORBIT_N * 3), gp: new Float32Array(GROUND_N * 3), gc: new Float32Array(GROUND_N * 3) };
 function locLocal3(loc, r = 1.0) {   // observer position in earthGroup's local frame
   const la = loc.lat * DEG, lo = loc.lon * DEG;
   return new THREE.Vector3(r * Math.cos(la) * Math.cos(lo), r * Math.sin(la), -r * Math.cos(la) * Math.sin(lo));
@@ -1253,23 +1279,26 @@ function update3D(iss, gmst, sunU) {
   if (!iss) return;
   const P = periodMs(), t = S.simMs;
   // orbit, one revolution ahead, fading toward the far end
-  const pts = track(t, t + P), pos = [], col = [];
-  pts.forEach((p, i) => {
-    toThree(p.eci, 1 / RE, tmpV); pos.push(tmpV.x, tmpV.y, tmpV.z);
-    const f = 1 - 0.7 * i / (pts.length - 1);
-    col.push(0.94 * f, 0.78 * f, 0.47 * f);
-  });
-  if (pos.length >= 6) { orbitLine.geometry.dispose(); orbitLine.geometry = new LineGeometry(); orbitLine.geometry.setPositions(pos); orbitLine.geometry.setColors(col); }
-  // ground track on the surface: a few minutes behind and half an orbit ahead, so it reads as one arc under the ISS
-  const g = track(t - P / 12, t + P / 2), gp = [], gc = [];
-  for (const p of g) {
-    const la = p.lat * DEG, lo = p.lon * DEG, r = 1.0035;
-    gp.push(r * Math.cos(la) * Math.cos(lo), r * Math.sin(la), -r * Math.cos(la) * Math.sin(lo));
-    const fut = p.ms >= t;
-    const f = fut ? 0.8 * (1 - 1.1 * (p.ms - t) / P) : 0.35;
-    gc.push((fut ? 0.95 : 0.75) * f, (fut ? 0.8 : 0.8) * f, (fut ? 0.5 : 0.9) * f);
+  const pos = lineScratch.op, col = lineScratch.oc;
+  for (let i = 0, p = null; i < ORBIT_N; i++) {
+    p = propagateRaw(t + P * i / (ORBIT_N - 1)) || p || iss;
+    toThree(p.eci, 1 / RE, tmpV); pos[i * 3] = tmpV.x; pos[i * 3 + 1] = tmpV.y; pos[i * 3 + 2] = tmpV.z;
+    const f = 1 - 0.7 * i / (ORBIT_N - 1);
+    col[i * 3] = 0.94 * f; col[i * 3 + 1] = 0.78 * f; col[i * 3 + 2] = 0.47 * f;
   }
-  if (gp.length >= 6) { groundLine.geometry.dispose(); groundLine.geometry = new LineGeometry(); groundLine.geometry.setPositions(gp); groundLine.geometry.setColors(gc); }
+  writeLine(orbitLine, pos, col);
+  // ground track on the surface: a few minutes behind and half an orbit ahead, so it reads as one arc under the ISS
+  const gp = lineScratch.gp, gc = lineScratch.gc, g0 = t - P / 12, g1 = t + P / 2;
+  for (let i = 0, p = null; i < GROUND_N; i++) {
+    const ms = g0 + (g1 - g0) * i / (GROUND_N - 1);
+    p = propagateRaw(ms) || p || iss;
+    const la = p.lat * DEG, lo = p.lon * DEG, r = 1.0035;
+    gp[i * 3] = r * Math.cos(la) * Math.cos(lo); gp[i * 3 + 1] = r * Math.sin(la); gp[i * 3 + 2] = -r * Math.cos(la) * Math.sin(lo);
+    const fut = ms >= t;
+    const f = fut ? 0.8 * (1 - 1.1 * (ms - t) / P) : 0.35;
+    gc[i * 3] = (fut ? 0.95 : 0.75) * f; gc[i * 3 + 1] = 0.8 * f; gc[i * 3 + 2] = (fut ? 0.5 : 0.9) * f;
+  }
+  writeLine(groundLine, gp, gc);
   groundLine.visible = true;
 
   const issW = toThree(iss.eci, 1 / RE, new THREE.Vector3());
@@ -1862,7 +1891,7 @@ async function renderPasses(reuse = false) {
 /* =====================================================================
    Start-up
    ===================================================================== */
-window.issTracker = { S, TEX, earthUniforms, propagateRaw, nextShadowChange, findPasses, sunEci, inShadow, camera3, map2 };   // handy for debugging from the console
+window.issTracker = { S, TEX, renderer, earthUniforms, propagateRaw, nextShadowChange, findPasses, sunEci, inShadow, camera3, map2 };   // handy for debugging from the console
 goNow();
 setClouds(S.clouds);
 $('orbits').value = S.orbits; $('orbitsVal').textContent = S.orbits;
