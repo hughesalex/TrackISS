@@ -197,7 +197,8 @@ input[type=range] { accent-color: var(--accent); }
   #warp { width: 150px; }
 }
 @media (max-width: 640px) {
-  #panel { top: auto; bottom: 150px; max-height: 40vh; right: 8px; left: 8px; width: auto; }
+  /* Sit just above the control bar, whose height (it wraps on narrow screens) is measured into --rail-clear. */
+  #panel { top: auto; bottom: var(--rail-clear, 150px); max-height: min(40vh, calc(100vh - var(--rail-clear, 150px) - 8px)); right: 8px; left: 8px; width: auto; }
   #title { left: 8px; top: 8px; }
   #rail { bottom: 8px; gap: 8px; }
   #dataStatus { display: none; }
@@ -1142,6 +1143,7 @@ function layout() {
   const panel = $('panel');
   const panelW = (S.panelOpen && W > 640) ? panel.offsetWidth + 28 : 0;
   const railH = $('rail').offsetHeight + 28;
+  document.documentElement.style.setProperty('--rail-clear', ($('rail').offsetHeight + 16) + 'px');
   map2.rect = { x: 0, y: 0, w: Math.max(100, W - panelW), h: Math.max(100, H - railH) };
   clampMap();
 }
@@ -1584,6 +1586,8 @@ $('panelClose').onclick = () => setPanel(false);
 $('panelTab').onclick = () => setPanel(true);
 $('refreshTle').onclick = () => loadTle(true);
 window.addEventListener('resize', layout);
+// The control bar can change height without a window resize (e.g. a longer location name wraps it); keep the panel clear of it.
+new ResizeObserver(() => document.documentElement.style.setProperty('--rail-clear', ($('rail').offsetHeight + 16) + 'px')).observe($('rail'));
 document.addEventListener('keydown', (e) => {
   if (e.target.matches('input, select, textarea')) { if (e.key === 'Escape') e.target.blur(); return; }
   if (e.key === 'Escape') {
