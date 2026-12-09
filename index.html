@@ -1616,7 +1616,16 @@ canvas.addEventListener('pointermove', (e) => {
   }
   if (!ptr) return;
   const dx = e.clientX - ptr.x, dy = e.clientY - ptr.y;
-  if (Math.hypot(dx, dy) > 4) ptr.moved = true;
+  if (Math.hypot(dx, dy) > 4) {
+    ptr.moved = true;
+    // Dragging while following: drop out of Follow straight away and carry on with the drag from here.
+    if (S.follow && activePointers.size === 1) {
+      setFollow(false);
+      Object.assign(ptr, { x: e.clientX, y: e.clientY, cx: map2.cx, cy: map2.cy });
+      if (S.view === '3d') grab = { x: e.clientX, y: e.clientY, p: rayHitWorld(e.clientX, e.clientY) };
+      return;
+    }
+  }
   if (S.view === '2d' && ptr.moved && !S.follow) {
     const k = mapK(); map2.cx = ptr.cx - dx / k; map2.cy = ptr.cy + dy / k; clampMap();
   }
